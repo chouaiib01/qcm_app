@@ -158,12 +158,8 @@ class _HomeScreenState extends State<HomeScreen>
     if (selectedChapter == null) return; // user pressed back
     if (!mounted) return;
 
-    final isSpecialCard = selectedChapter == SubjectDetailScreen.randomAllKey ||
-                          selectedChapter == SubjectDetailScreen.hommeKey ||
-                          selectedChapter == SubjectDetailScreen.femmeKey ||
-                          selectedChapter == SubjectDetailScreen.procreationKey ||
-                          selectedChapter == SubjectDetailScreen.brassageKey ||
-                          selectedChapter == SubjectDetailScreen.diploidieKey;
+    final isSpecialCard = SubjectDetailScreen.specialCardOrder.contains(selectedChapter) ||
+        selectedChapter == SubjectDetailScreen.randomAllKey;
 
     // Clear stale active quiz for special cards
     if (!widget.isGuest && isSpecialCard) {
@@ -182,7 +178,7 @@ class _HomeScreenState extends State<HomeScreen>
     final specialSubcollection = !isSyntheticSubject &&
         isSpecialCard && selectedChapter != SubjectDetailScreen.randomAllKey
         ? selectedChapter.replaceAll('__', '') : '';
-    final actualCollection = _resolveCollection(specialSubcollection);
+    final actualCollection = _firestoreService.resolveSpecialCollection(specialSubcollection);
 
     // Batch loop: load 10 questions → quiz → batch results → continue/leave
     bool continueLearning = true;
@@ -273,16 +269,6 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  /// Map card key names to actual Firestore root collection names.
-  static String _resolveCollection(String key) {
-    const map = {
-      'procreation': 'procreation',
-      'brassage': 'genetique_brassage',
-      'diploidie': 'genetique_formelle',
-    };
-    return map[key] ?? key;
-  }
-
   /// Load a batch for guest users (no saved order, simple shuffle)
   Future<({List<Question> questions, int total, int completed, int remaining})> _loadGuestBatch(
     Subject subject, String selectedChapter, bool isSpecialCard,
@@ -293,15 +279,10 @@ class _HomeScreenState extends State<HomeScreen>
         allQuestions = await _firestoreService.getHommeQuestions(subject.id);
       } else if (selectedChapter == SubjectDetailScreen.femmeKey) {
         allQuestions = await _firestoreService.getFemmeQuestions(subject.id);
-      } else if (selectedChapter == SubjectDetailScreen.procreationKey) {
-        allQuestions = await _firestoreService.getQuestions('procreation');
-        allQuestions.shuffle();
-      } else if (selectedChapter == SubjectDetailScreen.brassageKey) {
-        allQuestions = await _firestoreService.getQuestions('genetique_brassage');
-        allQuestions.shuffle();
-      } else if (selectedChapter == SubjectDetailScreen.diploidieKey) {
-        allQuestions = await _firestoreService.getQuestions('genetique_formelle');
-        allQuestions.shuffle();
+      } else if (isSpecialCard && selectedChapter != SubjectDetailScreen.randomAllKey) {
+        final collectionName = selectedChapter.replaceAll('__', '');
+        final resolved = _firestoreService.resolveSpecialCollection(collectionName);
+        allQuestions = await _firestoreService.getQuestions(resolved);
       } else {
         allQuestions = await _firestoreService.getQuestions(subject.id);
       }

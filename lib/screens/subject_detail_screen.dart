@@ -10,12 +10,40 @@ class SubjectDetailScreen extends StatefulWidget {
   static const String procreationKey = '__procreation__';
   static const String brassageKey = '__brassage__';
   static const String diploidieKey = '__diploidie__';
+  static const String genetiqueHumaineKey = '__genetique_humaine__';
+  static const String evolutionKey = '__evolution__';
+  static const String neuroMuscleKey = '__neuro_muscle__';
+  static const String pressionKey = '__pression__';
+  static const String soiEtNonSoiKey = '__soi_et_non_soi__';
+  static const String deroulementDysfonctionnementKey =
+      '__deroulement_dysfonctionnement__';
 
-  /// Display names for raw Firebase chapter names
+  /// Display names for raw Firebase chapter / collection names.
   static const Map<String, String> chapterDisplayNames = {
     'genetique_brassage': 'Brassage',
     'genetique_formelle': 'Diploidie',
+    'genetique_humaine': 'Génétique Humaine',
+    'evolution': 'Évolution',
+    'neuro_muscle': 'Neuro-Musculaire',
+    'pression': 'Pression',
+    'soi_et_non_soi': 'Soi & Non-Soi',
+    'deroulement_dysfonctionnement': 'Déroulement & Dysfonctionnement',
   };
+
+  /// Canonical order for the special chapter cards (first to last chapter).
+  static const List<String> specialCardOrder = [
+    '__homme__',
+    '__femme__',
+    '__procreation__',
+    '__brassage__',
+    '__diploidie__',
+    '__genetique_humaine__',
+    '__evolution__',
+    '__neuro_muscle__',
+    '__pression__',
+    '__soi_et_non_soi__',
+    '__deroulement_dysfonctionnement__',
+  ];
 
   final Subject subject;
   final List<String> chapters;
@@ -34,7 +62,149 @@ class SubjectDetailScreen extends StatefulWidget {
   State<SubjectDetailScreen> createState() => _SubjectDetailScreenState();
 }
 
+/// Specification for a special chapter card.
+class _SpecialCardSpec {
+  /// The key returned via Navigator.pop when the card is tapped.
+  final String key;
+
+  /// Display title (already human-readable / translated).
+  final String title;
+
+  /// Short subtitle shown under the title.
+  final String subtitle;
+
+  /// Icon shown in the leading badge.
+  final IconData icon;
+
+  /// Two-stop gradient colors for the card surface.
+  final List<Color> gradientColors;
+
+  const _SpecialCardSpec({
+    required this.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.gradientColors,
+  });
+}
+
+/// Canonical ordered list of special chapter cards (first → last chapter).
+/// Each entry maps a card key to its visual presentation.
+const List<_SpecialCardSpec> _specialCardSpecs = [
+  _SpecialCardSpec(
+    key: '__homme__',
+    title: 'Homme',
+    subtitle: 'Premier chapitre — SVT',
+    icon: Icons.science_rounded,
+    gradientColors: [Color(0xFF009688), Color(0xFF00796B)],
+  ),
+  _SpecialCardSpec(
+    key: '__femme__',
+    title: 'Femme',
+    subtitle: 'Deuxième chapitre — SVT',
+    icon: Icons.favorite_rounded,
+    gradientColors: [Color(0xFFE91E63), Color(0xFFAD1457)],
+  ),
+  _SpecialCardSpec(
+    key: '__procreation__',
+    title: 'Procreation',
+    subtitle: 'Troisième chapitre — SVT',
+    icon: Icons.biotech_rounded,
+    gradientColors: [Color(0xFF7C3AED), Color(0xFF5B21B6)],
+  ),
+  _SpecialCardSpec(
+    key: '__brassage__',
+    title: 'Brassage',
+    subtitle: 'Génétique — SVT',
+    icon: Icons.science_rounded,
+    gradientColors: [Color(0xFF0284C7), Color(0xFF0369A1)],
+  ),
+  _SpecialCardSpec(
+    key: '__diploidie__',
+    title: 'Diploidie',
+    subtitle: 'Génétique — SVT',
+    icon: Icons.dns_rounded,
+    gradientColors: [Color(0xFF059669), Color(0xFF047857)],
+  ),
+  _SpecialCardSpec(
+    key: '__genetique_humaine__',
+    title: 'Génétique Humaine',
+    subtitle: 'Sixième chapitre — SVT',
+    icon: Icons.psychology_rounded,
+    gradientColors: [Color(0xFF8B5CF6), Color(0xFF6D28D9)],
+  ),
+  _SpecialCardSpec(
+    key: '__evolution__',
+    title: 'Évolution',
+    subtitle: 'Septième chapitre — SVT',
+    icon: Icons.timeline_rounded,
+    gradientColors: [Color(0xFFD97706), Color(0xFFB45309)],
+  ),
+  _SpecialCardSpec(
+    key: '__neuro_muscle__',
+    title: 'Neuro-Musculaire',
+    subtitle: 'Huitième chapitre — SVT',
+    icon: Icons.bolt_rounded,
+    gradientColors: [Color(0xFFDC2626), Color(0xFFB91C1C)],
+  ),
+  _SpecialCardSpec(
+    key: '__pression__',
+    title: 'Pression',
+    subtitle: 'Neuvième chapitre — SVT',
+    icon: Icons.compress_rounded,
+    gradientColors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
+  ),
+  _SpecialCardSpec(
+    key: '__soi_et_non_soi__',
+    title: 'Soi & Non-Soi',
+    subtitle: 'Dixième chapitre — SVT',
+    icon: Icons.shield_rounded,
+    gradientColors: [Color(0xFF16A34A), Color(0xFF15803D)],
+  ),
+  _SpecialCardSpec(
+    key: '__deroulement_dysfonctionnement__',
+    title: 'Déroulement & Dysfonctionnement',
+    subtitle: 'Onzième chapitre — SVT',
+    icon: Icons.healing_rounded,
+    gradientColors: [Color(0xFFDB2777), Color(0xFFBE185D)],
+  ),
+];
+
 class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
+  /// Render the ordered list of special chapter cards.
+  ///
+  /// The cards are rendered in [SubjectDetailScreen.specialCardOrder] so they
+  /// appear from first chapter to last chapter on screen.
+  List<Widget> _buildSpecialCards(BuildContext context) {
+    final subject = widget.subject;
+    final progress = widget.chapterProgress;
+    const specs = _specialCardSpecs;
+
+    final widgets = <Widget>[];
+    for (var i = 0; i < specs.length; i++) {
+      final spec = specs[i];
+      final delay = 150 + (i * 40);
+      widgets.add(
+        StaggeredEntry(
+          delayMs: delay,
+          child: _SpecialCard(
+            accentColor: subject.color,
+            icon: spec.icon,
+            title: spec.title,
+            subtitle: spec.subtitle,
+            gradientColors: spec.gradientColors,
+            progress: progress?[spec.key],
+            onTap: () => Navigator.of(context).pop(spec.key),
+          ),
+        ),
+      );
+      if (i < specs.length - 1) {
+        widgets.add(const SizedBox(height: 12));
+      }
+    }
+    return widgets;
+  }
+
   @override
   Widget build(BuildContext context) {
     final subject = widget.subject;
@@ -110,6 +280,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
 
               const SizedBox(height: 24),
 
+              // Random All hero card
               StaggeredEntry(
                 delayMs: 120,
                 child: _RandomAllCard(
@@ -121,58 +292,8 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
 
               const SizedBox(height: 12),
 
-              StaggeredEntry(
-                delayMs: 150,
-                child: _HommeCard(
-                  accentColor: subject.color,
-                  progress: widget.chapterProgress?[SubjectDetailScreen.hommeKey],
-                  onTap: () => Navigator.of(context).pop(SubjectDetailScreen.hommeKey),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              StaggeredEntry(
-                delayMs: 170,
-                child: _FemmeCard(
-                  accentColor: subject.color,
-                  progress: widget.chapterProgress?[SubjectDetailScreen.femmeKey],
-                  onTap: () => Navigator.of(context).pop(SubjectDetailScreen.femmeKey),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              StaggeredEntry(
-                delayMs: 190,
-                child: _ProcreationCard(
-                  accentColor: subject.color,
-                  progress: widget.chapterProgress?[SubjectDetailScreen.procreationKey],
-                  onTap: () => Navigator.of(context).pop(SubjectDetailScreen.procreationKey),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              StaggeredEntry(
-                delayMs: 210,
-                child: _BrassageCard(
-                  accentColor: subject.color,
-                  progress: widget.chapterProgress?[SubjectDetailScreen.brassageKey],
-                  onTap: () => Navigator.of(context).pop(SubjectDetailScreen.brassageKey),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              StaggeredEntry(
-                delayMs: 230,
-                child: _DiploidieCard(
-                  accentColor: subject.color,
-                  progress: widget.chapterProgress?[SubjectDetailScreen.diploidieKey],
-                  onTap: () => Navigator.of(context).pop(SubjectDetailScreen.diploidieKey),
-                ),
-              ),
+              // Ordered special chapter cards (first → last chapter).
+              ..._buildSpecialCards(context),
 
               const SizedBox(height: 20),
 
@@ -438,18 +559,41 @@ class _ChapterCardState extends State<_ChapterCard>
   }
 }
 
-class _HommeCard extends StatefulWidget {
+
+
+
+
+
+
+
+
+
+
+/// Unified card used for every special chapter.
+class _SpecialCard extends StatefulWidget {
   final Color accentColor;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final List<Color> gradientColors;
   final VoidCallback onTap;
   final List<int>? progress;
 
-  const _HommeCard({required this.accentColor, required this.onTap, this.progress});
+  const _SpecialCard({
+    required this.accentColor,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.gradientColors,
+    required this.onTap,
+    this.progress,
+  });
 
   @override
-  State<_HommeCard> createState() => _HommeCardState();
+  State<_SpecialCard> createState() => _SpecialCardState();
 }
 
-class _HommeCardState extends State<_HommeCard>
+class _SpecialCardState extends State<_SpecialCard>
     with SingleTickerProviderStateMixin {
   late final AnimationController _press = AnimationController(
     vsync: this,
@@ -464,6 +608,7 @@ class _HommeCardState extends State<_HommeCard>
 
   @override
   Widget build(BuildContext context) {
+    final colors = widget.gradientColors;
     return AnimatedBuilder(
       animation: _press,
       builder: (context, child) {
@@ -482,8 +627,8 @@ class _HommeCardState extends State<_HommeCard>
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [
-                  widget.accentColor.withValues(alpha: 0.85),
-                  widget.accentColor.withValues(alpha: 0.65),
+                  colors.first.withValues(alpha: 0.85),
+                  colors.last.withValues(alpha: 0.65),
                 ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -491,7 +636,7 @@ class _HommeCardState extends State<_HommeCard>
               borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(
-                  color: widget.accentColor.withValues(alpha: 0.3),
+                  color: colors.first.withValues(alpha: 0.3),
                   blurRadius: 12,
                   offset: const Offset(0, 4),
                 ),
@@ -511,7 +656,7 @@ class _HommeCardState extends State<_HommeCard>
                       width: 1.2,
                     ),
                   ),
-                  child: const Icon(Icons.science_rounded, color: Colors.white, size: 24),
+                  child: Icon(widget.icon, color: Colors.white, size: 24),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
@@ -520,7 +665,7 @@ class _HommeCardState extends State<_HommeCard>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'Homme',
+                        widget.title,
                         style: AppTextStyles.h2.copyWith(
                           color: Colors.white,
                           fontSize: 18,
@@ -528,464 +673,13 @@ class _HommeCardState extends State<_HommeCard>
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Premier chapitre — SVT',
+                        widget.subtitle,
                         style: AppTextStyles.body.copyWith(
                           color: Colors.white.withValues(alpha: 0.9),
                         ),
                       ),
-                      if (widget.progress != null && widget.progress!.last > 0) ...[
-                        const SizedBox(height: 8),
-                        _ProgressLine(
-                          completed: widget.progress!.first,
-                          total: widget.progress!.last,
-                          color: Colors.white,
-                          bgOpacity: 0.25,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.arrow_forward_rounded,
-                  color: Colors.white.withValues(alpha: 0.8),
-                  size: 24,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FemmeCard extends StatefulWidget {
-  final Color accentColor;
-  final VoidCallback onTap;
-  final List<int>? progress;
-
-  const _FemmeCard({required this.accentColor, required this.onTap, this.progress});
-
-  @override
-  State<_FemmeCard> createState() => _FemmeCardState();
-}
-
-class _FemmeCardState extends State<_FemmeCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _press = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 120),
-  );
-
-  @override
-  void dispose() {
-    _press.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _press,
-      builder: (context, child) {
-        final scale = 1.0 - (_press.value * 0.04);
-        return Transform.scale(scale: scale, child: child);
-      },
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            _press.forward().then((_) => _press.reverse());
-            widget.onTap();
-          },
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  const Color(0xFFE91E63).withValues(alpha: 0.85),
-                  const Color(0xFFE91E63).withValues(alpha: 0.65),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFE91E63).withValues(alpha: 0.3),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.3),
-                      width: 1.2,
-                    ),
-                  ),
-                  child: const Icon(Icons.favorite_rounded, color: Colors.white, size: 24),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Femme',
-                        style: AppTextStyles.h2.copyWith(
-                          color: Colors.white,
-                          fontSize: 18,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Deuxième chapitre — SVT',
-                        style: AppTextStyles.body.copyWith(
-                          color: Colors.white.withValues(alpha: 0.9),
-                        ),
-                      ),
-                      if (widget.progress != null && widget.progress!.last > 0) ...[
-                        const SizedBox(height: 8),
-                        _ProgressLine(
-                          completed: widget.progress!.first,
-                          total: widget.progress!.last,
-                          color: Colors.white,
-                          bgOpacity: 0.25,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.arrow_forward_rounded,
-                  color: Colors.white.withValues(alpha: 0.8),
-                  size: 24,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProcreationCard extends StatefulWidget {
-  final Color accentColor;
-  final VoidCallback onTap;
-  final List<int>? progress;
-  const _ProcreationCard({required this.accentColor, required this.onTap, this.progress});
-  @override
-  State<_ProcreationCard> createState() => _ProcreationCardState();
-}
-
-class _ProcreationCardState extends State<_ProcreationCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _press = AnimationController(
-    vsync: this, duration: const Duration(milliseconds: 120),
-  );
-  @override
-  void dispose() { _press.dispose(); super.dispose(); }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _press,
-      builder: (context, child) {
-        final scale = 1.0 - (_press.value * 0.04);
-        return Transform.scale(scale: scale, child: child);
-      },
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            _press.forward().then((_) => _press.reverse());
-            widget.onTap();
-          },
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  const Color(0xFF7C3AED).withValues(alpha: 0.85),
-                  const Color(0xFF7C3AED).withValues(alpha: 0.65),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF7C3AED).withValues(alpha: 0.3),
-                  blurRadius: 12, offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                Container(
-                  width: 48, height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.3), width: 1.2),
-                  ),
-                  child: const Icon(Icons.biotech_rounded, color: Colors.white, size: 24),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Procreation', style: AppTextStyles.h2.copyWith(color: Colors.white, fontSize: 18)),
-                      const SizedBox(height: 2),
-                      Text('Troisieme chapitre - SVT', style: AppTextStyles.body.copyWith(color: Colors.white.withValues(alpha: 0.9))),
-                      if (widget.progress != null && widget.progress!.last > 0) ...[
-                        const SizedBox(height: 8),
-                        _ProgressLine(completed: widget.progress!.first, total: widget.progress!.last, color: Colors.white, bgOpacity: 0.25),
-                      ],
-                    ],
-                  ),
-                ),
-                Icon(Icons.arrow_forward_rounded, color: Colors.white.withValues(alpha: 0.8), size: 24),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BrassageCard extends StatefulWidget {
-  final Color accentColor;
-  final VoidCallback onTap;
-  final List<int>? progress;
-
-  const _BrassageCard({required this.accentColor, required this.onTap, this.progress});
-
-  @override
-  State<_BrassageCard> createState() => _BrassageCardState();
-}
-
-class _BrassageCardState extends State<_BrassageCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _press = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 120),
-  );
-
-  @override
-  void dispose() {
-    _press.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _press,
-      builder: (context, child) {
-        final scale = 1.0 - (_press.value * 0.04);
-        return Transform.scale(scale: scale, child: child);
-      },
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            _press.forward().then((_) => _press.reverse());
-            widget.onTap();
-          },
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  const Color(0xFF0284C7).withValues(alpha: 0.85),
-                  const Color(0xFF0284C7).withValues(alpha: 0.65),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF0284C7).withValues(alpha: 0.3),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.3),
-                      width: 1.2,
-                    ),
-                  ),
-                  child: const Icon(Icons.science_rounded, color: Colors.white, size: 24),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Brassage',
-                        style: AppTextStyles.h2.copyWith(
-                          color: Colors.white,
-                          fontSize: 18,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Génétique — SVT',
-                        style: AppTextStyles.body.copyWith(
-                          color: Colors.white.withValues(alpha: 0.9),
-                        ),
-                      ),
-                      if (widget.progress != null && widget.progress!.last > 0) ...[
-                        const SizedBox(height: 8),
-                        _ProgressLine(
-                          completed: widget.progress!.first,
-                          total: widget.progress!.last,
-                          color: Colors.white,
-                          bgOpacity: 0.25,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.arrow_forward_rounded,
-                  color: Colors.white.withValues(alpha: 0.8),
-                  size: 24,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DiploidieCard extends StatefulWidget {
-  final Color accentColor;
-  final VoidCallback onTap;
-  final List<int>? progress;
-
-  const _DiploidieCard({required this.accentColor, required this.onTap, this.progress});
-
-  @override
-  State<_DiploidieCard> createState() => _DiploidieCardState();
-}
-
-class _DiploidieCardState extends State<_DiploidieCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _press = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 120),
-  );
-
-  @override
-  void dispose() {
-    _press.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _press,
-      builder: (context, child) {
-        final scale = 1.0 - (_press.value * 0.04);
-        return Transform.scale(scale: scale, child: child);
-      },
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            _press.forward().then((_) => _press.reverse());
-            widget.onTap();
-          },
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  const Color(0xFF059669).withValues(alpha: 0.85),
-                  const Color(0xFF059669).withValues(alpha: 0.65),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF059669).withValues(alpha: 0.3),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.3),
-                      width: 1.2,
-                    ),
-                  ),
-                  child: const Icon(Icons.dns_rounded, color: Colors.white, size: 24),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Diploidie',
-                        style: AppTextStyles.h2.copyWith(
-                          color: Colors.white,
-                          fontSize: 18,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Génétique — SVT',
-                        style: AppTextStyles.body.copyWith(
-                          color: Colors.white.withValues(alpha: 0.9),
-                        ),
-                      ),
-                      if (widget.progress != null && widget.progress!.last > 0) ...[
+                      if (widget.progress != null &&
+                          widget.progress!.last > 0) ...[
                         const SizedBox(height: 8),
                         _ProgressLine(
                           completed: widget.progress!.first,

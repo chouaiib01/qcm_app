@@ -27,7 +27,35 @@ class FirestoreService {
     'procreation': 'procreation',
     'brassage': 'genetique_brassage',
     'diploidie': 'genetique_formelle',
+    'genetique_humaine': 'genetique_humaine',
+    'evolution': 'evolution',
+    'neuro_muscle': 'neuro_muscle',
+    'pression': 'pression',
+    'soi_et_non_soi': 'soi_et_non_soi',
+    'deroulement_dysfonctionnement': 'deroulement_dysfonctionnement',
   };
+
+  /// Resolve a card key (e.g. `brassage`) to its actual Firestore root
+  /// collection name (e.g. `genetique_brassage`). Returns the input as-is
+  /// if no mapping is found.
+  String resolveSpecialCollection(String key) =>
+      _specialRoots[key] ?? key;
+
+  /// Display order for special chapters (first to last).
+  /// Used by the UI to render cards in the correct pedagogical sequence.
+  static const List<String> _specialOrder = [
+    'homme',
+    'femme',
+    'procreation',
+    'brassage',
+    'diploidie',
+    'genetique_humaine',
+    'evolution',
+    'neuro_muscle',
+    'pression',
+    'soi_et_non_soi',
+    'deroulement_dysfonctionnement',
+  ];
 
   bool isRootCollection(String subjectId) => _specialRoots.containsKey(subjectId);
 
@@ -212,6 +240,34 @@ class FirestoreService {
     }
   }
 
+  /// Generic loader for any special root collection (or subject subcollection).
+  /// Falls back to the root collection if the subcollection is empty.
+  Future<List<Question>> _getCollectionQuestions({
+    required String subjectId,
+    required String collectionKey,
+    String? subcollectionName,
+  }) async {
+    try {
+      // Try the subject's subcollection first (if name provided)
+      if (subcollectionName != null) {
+        final subSnap = await _db
+            .collection('subjects')
+            .doc(subjectId)
+            .collection(subcollectionName)
+            .get();
+        if (subSnap.docs.isNotEmpty) {
+          return _parseQuestionDocs(subSnap.docs);
+        }
+      }
+      // Fallback to root collection
+      final rootSnap = await _db.collection(collectionKey).get();
+      return _parseQuestionDocs(rootSnap.docs);
+    } catch (e) {
+      debugPrint('Error loading $collectionKey for $subjectId: $e');
+      return [];
+    }
+  }
+
   Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userId) async {
     final progressMap = <String, List<int>>{};
     try {
@@ -224,20 +280,26 @@ class FirestoreService {
               .toList() ??
           [];
 
+      // Load regular subject questions + every special collection in parallel.
       final allQuestions = <Question>[];
-      final results = await Future.wait([
-        getQuestions(subjectId).catchError((_) => <Question>[]),
-        getHommeQuestions(subjectId).catchError((_) => <Question>[]),
-        getFemmeQuestions(subjectId).catchError((_) => <Question>[]),
-        getProcreationQuestions(subjectId).catchError((_) => <Question>[]),
-      ]);
-      allQuestions.addAll(results[0]);
-      allQuestions.addAll(results[1]);
-      allQuestions.addAll(results[2]);
-      allQuestions.addAll(results[3]);
-      final hommeQuestions = results[1];
-      final femmeQuestions = results[2];
-      final procreationQuestions = results[3];
+      final perCollection = <String, List<Question>>{};
+
+      final futures = <String, Future<List<Question>>>{
+        '__questions__': getQuestions(subjectId).catchError((_) => <Question>[]),
+        for (final key in _specialOrder)
+          '__${key}__': _getCollectionQuestions(
+            subjectId: subjectId,
+            collectionKey: _specialRoots[key] ?? key,
+            subcollectionName: key,
+          ).catchError((_) => <Question>[]),
+      };
+
+      final results = await Future.wait(futures.values);
+      final keys = futures.keys.toList();
+      for (var i = 0; i < keys.length; i++) {
+        perCollection[keys[i]] = results[i];
+        allQuestions.addAll(results[i]);
+      }
 
       final chapterTotals = <String, int>{};
       for (final q in allQuestions) {
@@ -264,24 +326,18 @@ class FirestoreService {
         ];
       }
 
-      // Random All: total of all questions in subject + homme + femme
-      int totalAll = allQuestions.length;
-      int completedAll = allQuestions.where((q) => completedIds.contains(q.id)).length;
-      progressMap['__random_all__'] = [completedAll, totalAll];
+      // Random All: total of all questions across every collection.
+      final completedAll = allQuestions
+          .where((q) => completedIds.contains(q.id))
+          .length;
+      progressMap['__random_all__'] = [completedAll, allQuestions.length];
 
-      // Homme: only homme subcollection (already loaded above)
-      int totalHomme = hommeQuestions.length;
-      int completedHomme = hommeQuestions.where((q) => completedIds.contains(q.id)).length;
-      progressMap['__homme__'] = [completedHomme, totalHomme];
-
-      // Femme: only femme subcollection (already loaded above)
-      int totalFemme = femmeQuestions.length;
-      int completedFemme = femmeQuestions.where((q) => completedIds.contains(q.id)).length;
-      progressMap['__femme__'] = [completedFemme, totalFemme];
-
-      int totalProcreation = procreationQuestions.length;
-      int completedProcreation = procreationQuestions.where((q) => completedIds.contains(q.id)).length;
-      progressMap['__procreation__'] = [completedProcreation, totalProcreation];
+      // Per-special-card progress.
+      for (final key in _specialOrder) {
+        final qs = perCollection['__${key}__'] ?? <Question>[];
+        final done = qs.where((q) => completedIds.contains(q.id)).length;
+        progressMap['__${key}__'] = [done, qs.length];
+      }
     } catch (e) {
       debugPrint('Error loading chapter progress: $e');
     }
