@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
-import '../constants/app_theme.dart';
+﻿import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
-enum OptionState { idle, correct, wrong, disabled }
+enum OptionState { idle, selected, correct, wrong, disabled }
 
 class OptionButton extends StatelessWidget {
   final String letter;
@@ -24,16 +24,22 @@ class OptionButton extends StatelessWidget {
 
     switch (state) {
       case OptionState.correct:
-        bg = AppTheme.correct.withOpacity(0.15);
+        bg = AppTheme.correct.withValues(alpha: 0.15);
         border = AppTheme.correct;
         textColor = AppTheme.correct;
         letterColor = AppTheme.correct;
         break;
       case OptionState.wrong:
-        bg = AppTheme.wrong.withOpacity(0.15);
+        bg = AppTheme.wrong.withValues(alpha: 0.15);
         border = AppTheme.wrong;
         textColor = AppTheme.wrong;
         letterColor = AppTheme.wrong;
+        break;
+      case OptionState.selected:
+        bg = AppTheme.correct.withValues(alpha: 0.10);
+        border = AppTheme.correct;
+        textColor = AppTheme.textPrimary;
+        letterColor = AppTheme.correct;
         break;
       case OptionState.disabled:
         bg = AppTheme.surface;
@@ -49,14 +55,20 @@ class OptionButton extends StatelessWidget {
     }
 
     return GestureDetector(
-      onTap: state == OptionState.idle ? onTap : null,
+      onTap: (state == OptionState.idle ||
+              state == OptionState.selected)
+          ? onTap
+          : null,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: border),
+          border: Border.all(
+            color: border,
+            width: state == OptionState.selected ? 2 : 1,
+          ),
         ),
         child: Row(
           children: [
@@ -81,11 +93,24 @@ class OptionButton extends StatelessWidget {
                 ),
               ),
             ),
-            // Icon for correct/wrong
+            // Icon for correct/wrong/selected
             if (state == OptionState.correct)
-              const Icon(Icons.check_circle, color: AppTheme.correct, size: 18),
+              const Icon(Icons.check_circle,
+                  color: AppTheme.correct, size: 18),
             if (state == OptionState.wrong)
-              const Icon(Icons.cancel, color: AppTheme.wrong, size: 18),
+              const Icon(Icons.cancel,
+                  color: AppTheme.wrong, size: 18),
+            if (state == OptionState.selected)
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppTheme.correct,
+                ),
+                child: const Icon(Icons.check,
+                    color: Colors.white, size: 14),
+              ),
           ],
         ),
       ),

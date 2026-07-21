@@ -4,13 +4,15 @@ class SubjectProgress {
   final int correctAnswers;
   final int bestScore;
   final int totalTimeUsed;
+  final List<String> completedQuestionIds;
 
   SubjectProgress({
     required this.subjectId,
-    this.quizzesTaken   = 0,
-    this.correctAnswers = 0,
-    this.bestScore      = 0,
-    this.totalTimeUsed  = 0,
+    this.quizzesTaken          = 0,
+    this.correctAnswers        = 0,
+    this.bestScore             = 0,
+    this.totalTimeUsed         = 0,
+    this.completedQuestionIds  = const [],
   });
 
   String get accuracy {
@@ -21,20 +23,22 @@ class SubjectProgress {
 
   factory SubjectProgress.fromMap(String id, Map<String, dynamic> data) {
     return SubjectProgress(
-      subjectId:      id,
-      quizzesTaken:   data['quizzesTaken']   ?? 0,
-      correctAnswers: data['correctAnswers'] ?? 0,
-      bestScore:      data['bestScore']      ?? 0,
-      totalTimeUsed:  data['totalTimeUsed']  ?? 0,
+      subjectId:            id,
+      quizzesTaken:         data['quizzesTaken']         ?? 0,
+      correctAnswers:       data['correctAnswers']       ?? 0,
+      bestScore:            data['bestScore']            ?? 0,
+      totalTimeUsed:        data['totalTimeUsed']        ?? 0,
+      completedQuestionIds: (data['completedQuestionIds'] as List<dynamic>?)?.cast<String>() ?? [],
     );
   }
 
   Map<String, dynamic> toMap() {
     return {
-      'quizzesTaken':   quizzesTaken,
-      'correctAnswers': correctAnswers,
-      'bestScore':      bestScore,
-      'totalTimeUsed':  totalTimeUsed,
+      'quizzesTaken':         quizzesTaken,
+      'correctAnswers':       correctAnswers,
+      'bestScore':            bestScore,
+      'totalTimeUsed':        totalTimeUsed,
+      'completedQuestionIds': completedQuestionIds,
     };
   }
 }
@@ -46,15 +50,15 @@ class Student {
   String lastName;
   String city;
   String bacType;
-  String birthday;   // stored as "DD/MM/YYYY"
+  String birthday;
   int    age;
   int    totalPoints;
   int    quizzesTaken;
   int    correctAnswers;
   int    totalTimeUsed;
-  int    hearts;     // for free plan only (max 5)
-  String plan;       // "free", "basic", "advanced", "premium"
   Map<String, SubjectProgress> subjectProgress;
+  Map<String, Map<String, dynamic>> chapterProgress;
+  String photoBase64;
 
   Student({
     required this.id,
@@ -69,10 +73,11 @@ class Student {
     this.quizzesTaken   = 0,
     this.correctAnswers = 0,
     this.totalTimeUsed  = 0,
-    this.hearts         = 5,
-    this.plan           = 'free',
+    this.photoBase64    = '',
     Map<String, SubjectProgress>? subjectProgress,
-  }) : subjectProgress = subjectProgress ?? {};
+    Map<String, Map<String, dynamic>>? chapterProgress,
+  }) : subjectProgress = subjectProgress ?? {},
+       chapterProgress = chapterProgress ?? {};
 
   // ─── Profile ──────────────────────────────────────
   bool get isProfileComplete =>
@@ -91,38 +96,12 @@ class Student {
     return email[0].toUpperCase();
   }
 
-  // ─── Plan ─────────────────────────────────────────
-  String get planName {
-    switch (plan) {
-      case 'premium':  return 'Premium';
-      case 'advanced': return 'Advanced';
-      case 'basic':    return 'Basic';
-      default:         return 'Free';
-    }
-  }
-
-  String get planIcon {
-    switch (plan) {
-      case 'premium':  return '👑';
-      case 'advanced': return '🎓';
-      case 'basic':    return '⭐';
-      default:         return '🆓';
-    }
-  }
-
-  bool get isPaid => plan != 'free';
-  bool get isFree => plan == 'free';
-
-  // ─── Hearts ───────────────────────────────────────
-  bool get hasHearts  => hearts > 0;
-  bool get heartsEmpty => hearts <= 0;
-
   // ─── Level ────────────────────────────────────────
   int get level {
-    if (totalPoints >= 500) return 5;
-    if (totalPoints >= 300) return 4;
-    if (totalPoints >= 150) return 3;
-    if (totalPoints >= 50)  return 2;
+    if (totalPoints >= 4000) return 5;
+    if (totalPoints >= 1500) return 4;
+    if (totalPoints >= 600)  return 3;
+    if (totalPoints >= 200)  return 2;
     return 1;
   }
 
@@ -159,6 +138,31 @@ class Student {
     return '${(totalTimeUsed / total).round()}s';
   }
 
+  // ─── Subject-level percentage from chapter progress ──
+  int subjectProgressPercentage(String subjectId) {
+    final chaptersForSubject = chapterProgress.entries
+        .where((e) => e.key.startsWith('$subjectId|'))
+        .toList();
+    if (chaptersForSubject.isNotEmpty) {
+      int totalAnswered = 0;
+      int totalQuestions = 0;
+      for (final entry in chaptersForSubject) {
+        final answered = entry.value['answeredQuestions'] as int? ?? 0;
+        final total = entry.value['totalQuestions'] as int? ?? 0;
+        totalAnswered += answered;
+        totalQuestions += total > 0 ? total : answered;
+      }
+      if (totalQuestions == 0) return 0;
+      return ((totalAnswered / totalQuestions) * 100).round().clamp(0, 100);
+    }
+    // Fallback: use completedQuestionIds (individual question tracking)
+    final sp = subjectProgress[subjectId];
+    if (sp == null || sp.completedQuestionIds.isEmpty) return 0;
+    // Without total, assume all completed = 100% for known questions
+    return ((sp.completedQuestionIds.length / sp.quizzesTaken.clamp(1, 999)) * 10)
+        .round().clamp(0, 100);
+  }
+
   // ─── Firestore ────────────────────────────────────
   factory Student.fromFirestore(Map<String, dynamic> data, String id) {
     final progressData =
@@ -167,6 +171,15 @@ class Student {
       (key, value) => MapEntry(
         key,
         SubjectProgress.fromMap(key, value as Map<String, dynamic>),
+      ),
+    );
+
+    final rawChapterProgress =
+        data['chapterProgress'] as Map<String, dynamic>? ?? {};
+    final chapterProgress = rawChapterProgress.map(
+      (key, value) => MapEntry(
+        key,
+        Map<String, dynamic>.from(value as Map),
       ),
     );
 
@@ -183,9 +196,9 @@ class Student {
       quizzesTaken:    data['quizzesTaken']   ?? 0,
       correctAnswers:  data['correctAnswers'] ?? 0,
       totalTimeUsed:   data['totalTimeUsed']  ?? 0,
-      hearts:          data['hearts']         ?? 5,
-      plan:            data['plan']           ?? 'free',
+      photoBase64:     data['photoBase64']    ?? '',
       subjectProgress: progress,
+      chapterProgress: chapterProgress,
     );
   }
 
@@ -202,11 +215,11 @@ class Student {
       'quizzesTaken':   quizzesTaken,
       'correctAnswers': correctAnswers,
       'totalTimeUsed':  totalTimeUsed,
-      'hearts':         hearts,
-      'plan':           plan,
+      'photoBase64':    photoBase64,
       'subjectProgress': subjectProgress.map(
         (key, value) => MapEntry(key, value.toMap()),
       ),
+      'chapterProgress': chapterProgress,
     };
   }
 }

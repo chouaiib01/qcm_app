@@ -1,14 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firebase_options.dart';
-import 'constants/app_theme.dart';
-import 'screens/welcome_screen.dart';
+import 'theme/app_theme.dart';
+import 'screens/splash_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+
+  // Enable offline data caching for the whole app.
+  // This lets Basic/Advanced/Premium users use the app without
+  // internet — Firestore automatically syncs any saved data
+  // (points, stats, etc.) once the connection comes back.
+  try {
+    FirebaseFirestore.instance.settings = const Settings(
+      persistenceEnabled: true,
+      cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+    );
+  } catch (e) {
+    // Already configured — safe to ignore
+  }
+
   runApp(const QuizApp());
 }
 
@@ -18,10 +33,10 @@ class QuizApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'QuizLearn',
+      title: 'QCM',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.theme,
-      home: const WelcomeScreen(),
+      theme: AppTheme.themeData,
+      home: const SplashScreen(),
     );
   }
 }

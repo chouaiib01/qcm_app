@@ -4,6 +4,9 @@ import 'firestore_service.dart';
 import '../models/student.dart';
 
 class AuthService {
+  static const _webClientId =
+      '1036476794439-05a9arkh7f5n9g77erkp0kd0dhj7r38m.apps.googleusercontent.com';
+
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirestoreService _db = FirestoreService();
 
@@ -46,9 +49,9 @@ class AuthService {
   Future<String?> signInWithGoogle() async {
     try {
       final GoogleSignIn googleSignIn = GoogleSignIn(
-  clientId: '1036476794439-05a9arkh7f5n9g77erkp0kd0dhj7r38m.apps.googleusercontent.com',
-  scopes: ['email', 'profile'],
-);
+        clientId: _webClientId,
+        scopes: ['email', 'profile'],
+      );
 
       final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
       if (googleUser == null) return 'Sign in cancelled';
@@ -141,7 +144,7 @@ class AuthService {
   // ─── Logout ───────────────────────────────────────
 
   Future<void> logout() async {
-    final GoogleSignIn googleSignIn = GoogleSignIn();
+    final GoogleSignIn googleSignIn = GoogleSignIn(clientId: _webClientId);
     await googleSignIn.signOut();
     await _auth.signOut();
   }

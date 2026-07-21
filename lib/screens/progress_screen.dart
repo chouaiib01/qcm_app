@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
-import '../constants/app_theme.dart';
+﻿import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 import '../models/student.dart';
 import '../models/subject.dart';
+import '../services/firestore_service.dart';
 // ignore: implementation_imports
 export '../models/student.dart' show SubjectProgress;
-class ProgressScreen extends StatelessWidget {
+class ProgressScreen extends StatefulWidget {
   final Student student;
   final List<Subject> subjects;
 
@@ -15,7 +16,47 @@ class ProgressScreen extends StatelessWidget {
   });
 
   @override
+  State<ProgressScreen> createState() => _ProgressScreenState();
+}
+
+class _ProgressScreenState extends State<ProgressScreen> {
+  final _firestoreService = FirestoreService();
+  List<Subject> _subjects = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSubjects();
+  }
+
+  Future<void> _loadSubjects() async {
+    if (widget.subjects.isNotEmpty) {
+      setState(() {
+        _subjects = widget.subjects;
+        _isLoading = false;
+      });
+      return;
+    }
+    try {
+      final subjects = await _firestoreService.getSubjects();
+      if (!mounted) return;
+      setState(() {
+        _subjects = subjects;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _subjects = [];
+        _isLoading = false;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final student = widget.student;
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
@@ -23,7 +64,7 @@ class ProgressScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Top bar ──────────────────────────────
+              // ── Top bar ────────────────────────────────
               Row(
                 children: [
                   IconButton(
@@ -37,15 +78,15 @@ class ProgressScreen extends StatelessWidget {
               ),
               const SizedBox(height: 24),
 
-              // ── Overall summary ───────────────────────
+              // ── Overall summary ──────────────────────────
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: AppTheme.correct.withOpacity(0.08),
+                  color: AppTheme.correct.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
-                      color: AppTheme.correct.withOpacity(0.3)),
+                      color: AppTheme.correct.withValues(alpha: 0.3)),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -76,18 +117,56 @@ class ProgressScreen extends StatelessWidget {
               ),
               const SizedBox(height: 28),
 
-              // ── Per subject ───────────────────────────
+              // ── Per subject ────────────────────────────────
               Text('PROGRESS BY SUBJECT', style: AppTheme.label),
               const SizedBox(height: 14),
 
-              ...subjects.map((subject) {
-                final progress =
-                    student.subjectProgress[subject.id];
-                return _SubjectProgressCard(
-                  subject:  subject,
-                  progress: progress,
-                );
-              }),
+              if (_isLoading)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: CircularProgressIndicator(
+                      color: AppColors.purple600,
+                    ),
+                  ),
+                )
+              else if (_subjects.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: AppTheme.warningLight,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AppTheme.warning.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.book_outlined,
+                          color: AppTheme.warning, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'No subjects available. Complete some quizzes to see progress!',
+                          style: TextStyle(
+                            color: AppTheme.warning,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                ..._subjects.map((subject) {
+                  final progress =
+                      student.subjectProgress[subject.id];
+                  return _SubjectProgressCard(
+                    subject:  subject,
+                    progress: progress,
+                  );
+                }),
             ],
           ),
         ),
@@ -96,7 +175,7 @@ class ProgressScreen extends StatelessWidget {
   }
 }
 
-// ── Summary Item ──────────────────────────────────
+// â”€â”€ Summary Item â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _SummaryItem extends StatelessWidget {
   final String value;
   final String label;
@@ -130,7 +209,7 @@ class _SummaryItem extends StatelessWidget {
   }
 }
 
-// ── Subject Progress Card ─────────────────────────
+// â”€â”€ Subject Progress Card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _SubjectProgressCard extends StatelessWidget {
   final Subject subject;
   final SubjectProgress? progress;
@@ -144,7 +223,7 @@ class _SubjectProgressCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasProgress  = progress != null && progress!.quizzesTaken > 0;
     final bestScore    = progress?.bestScore ?? 0;
-    const totalQ       = 5;
+    final totalQ       = 5;
     final barValue     = hasProgress ? bestScore / totalQ : 0.0;
     final quizzesTaken = progress?.quizzesTaken ?? 0;
     final accuracy     = progress?.accuracy ?? '0%';
@@ -157,14 +236,14 @@ class _SubjectProgressCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: hasProgress
-              ? subject.color.withOpacity(0.3)
+              ? subject.color.withValues(alpha: 0.3)
               : AppTheme.cardBorder,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Subject name ──────────────────────────
+          // â”€â”€ Subject name â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
           Row(
             children: [
               Text(subject.emoji,
@@ -185,7 +264,7 @@ class _SubjectProgressCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: AppTheme.cardBorder.withOpacity(0.5),
+                    color: AppTheme.cardBorder.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: const Text('Not started',
@@ -199,7 +278,7 @@ class _SubjectProgressCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
-          // ── Progress bar ──────────────────────────
+          // â”€â”€ Progress bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -207,7 +286,7 @@ class _SubjectProgressCard extends StatelessWidget {
                   style: TextStyle(
                       color: AppTheme.textMuted, fontSize: 12)),
               Text(
-                hasProgress ? '$bestScore / $totalQ' : '— / $totalQ',
+                hasProgress ? '$bestScore / $totalQ' : 'â€” / $totalQ',
                 style: TextStyle(
                   color: subject.color,
                   fontWeight: FontWeight.w700,
@@ -230,7 +309,7 @@ class _SubjectProgressCard extends StatelessWidget {
           const SizedBox(height: 14),
 
           if (hasProgress) ...[
-            // ── Mini stats ────────────────────────
+            // â”€â”€ Mini stats â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             Row(
               children: [
                 _MiniStat(
@@ -272,7 +351,7 @@ class _SubjectProgressCard extends StatelessWidget {
   }
 }
 
-// ── Mini Stat ─────────────────────────────────────
+// â”€â”€ Mini Stat â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _MiniStat extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -292,9 +371,9 @@ class _MiniStat extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.08),
+          color: color.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withOpacity(0.2)),
+          border: Border.all(color: color.withValues(alpha: 0.2)),
         ),
         child: Column(
           children: [

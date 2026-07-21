@@ -1,9 +1,14 @@
-import 'package:flutter/material.dart';
-import '../constants/app_theme.dart';
+﻿import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
+import '../widgets/premium_text_field.dart';
+import '../widgets/professor_nova_widget.dart';
+import '../widgets/profile_photo_picker.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import 'home_screen.dart';
 
+/// Profile Setup Screen â€” redesigned.
+/// Onboarding step that captures the user's identity and BAC track.
 class ProfileSetupScreen extends StatefulWidget {
   const ProfileSetupScreen({super.key});
 
@@ -11,7 +16,8 @@ class ProfileSetupScreen extends StatefulWidget {
   State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
 }
 
-class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
+class _ProfileSetupScreenState extends State<ProfileSetupScreen>
+    with SingleTickerProviderStateMixin {
   final _firstNameController = TextEditingController();
   final _lastNameController  = TextEditingController();
   final _cityController      = TextEditingController();
@@ -20,10 +26,21 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
   String?  _selectedBac;
   DateTime? _selectedBirthday;
+  String    _photoBase64 = '';
   bool     _isLoading = false;
   String?  _error;
 
-  final List<String> _bacOptions = [
+  late final AnimationController _entry = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..forward();
+
+  late final Animation<double> _fade = CurvedAnimation(
+    parent: _entry,
+    curve: Curves.easeOutCubic,
+  );
+
+  final List<String> _bacOptions = const [
     'Sciences Expérimentales',
     'Technique',
     'Mathématique',
@@ -33,10 +50,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     'Autre',
   ];
 
-  // Calculate age from birthday
   int _calculateAge(DateTime birthday) {
     final today = DateTime.now();
-    int age     = today.year - birthday.year;
+    int age = today.year - birthday.year;
     if (today.month < birthday.month ||
         (today.month == birthday.month && today.day < birthday.day)) {
       age--;
@@ -44,25 +60,25 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     return age;
   }
 
-  // Open date picker
   Future<void> _pickBirthday() async {
     final picked = await showDatePicker(
       context: context,
       initialDate: DateTime(2005),
       firstDate: DateTime(1980),
       lastDate: DateTime(2010),
-      builder: (context, child) {
-        return Theme(
-          data: ThemeData.dark().copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary:   AppTheme.correct,
-              surface:   AppTheme.surface,
-              onSurface: AppTheme.textPrimary,
-            ),
+      builder: (context, child) => Theme(
+        data: ThemeData.light().copyWith(
+          colorScheme: ColorScheme.light(
+            primary: AppColors.purple600,
+            onPrimary: Colors.white,
+            surface: AppColors.surface,
+            onSurface: AppColors.textPrimary,
           ),
-          child: child!,
-        );
-      },
+          dialogTheme: const DialogThemeData(
+              backgroundColor: AppColors.surface),
+        ),
+        child: child!,
+      ),
     );
     if (picked != null) {
       setState(() => _selectedBirthday = picked);
@@ -76,6 +92,15 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         '${_selectedBirthday!.year}';
   }
 
+  @override
+  void dispose() {
+    _entry.dispose();
+    _firstNameController.dispose();
+    _lastNameController.dispose();
+    _cityController.dispose();
+    super.dispose();
+  }
+
   Future<void> _saveProfile() async {
     if (_firstNameController.text.trim().isEmpty ||
         _lastNameController.text.trim().isEmpty ||
@@ -86,7 +111,10 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       return;
     }
 
-    setState(() { _isLoading = true; _error = null; });
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
 
     final userId = _authService.currentUser?.uid;
     if (userId == null) return;
@@ -101,283 +129,362 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       age:       _calculateAge(_selectedBirthday!),
     );
 
+    if (_photoBase64.isNotEmpty) {
+      try {
+        await _firestoreService.updatePhoto(
+          userId: userId,
+          photoBase64: _photoBase64,
+        );
+      } catch (_) {}
+    }
+
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(
-          builder: (_) => const HomeScreen(isGuest: false)),
+      MaterialPageRoute(builder: (_) => const HomeScreen(isGuest: false)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: FadeTransition(
+            opacity: _fade,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 8),
 
-              // ── Header ───────────────────────────────
-              Center(
-                child: Column(
-                  children: [
-                    Container(
-                      width: 72, height: 72,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppTheme.correct.withOpacity(0.15),
-                        border: Border.all(
-                            color: AppTheme.correct.withOpacity(0.5),
-                            width: 2),
-                      ),
-                      child: const Center(
-                        child: Text('👤',
-                            style: TextStyle(fontSize: 30))),
-                    ),
-                    const SizedBox(height: 16),
-                    Text('Complete Your Profile',
-                        style: AppTheme.heading.copyWith(fontSize: 22)),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Fill in your details to get started',
-                      textAlign: TextAlign.center,
-                      style: AppTheme.body,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 32),
-
-              // ── First Name ───────────────────────────
-              _buildLabel('FIRST NAME'),
-              const SizedBox(height: 8),
-              _buildTextField(
-                controller: _firstNameController,
-                hint: 'Ahmed',
-                icon: Icons.person_outline,
-              ),
-              const SizedBox(height: 16),
-
-              // ── Last Name ────────────────────────────
-              _buildLabel('LAST NAME'),
-              const SizedBox(height: 8),
-              _buildTextField(
-                controller: _lastNameController,
-                hint: 'Ben Ali',
-                icon: Icons.person_outline,
-              ),
-              const SizedBox(height: 16),
-
-              // ── Birthday ─────────────────────────────
-              _buildLabel('DATE OF BIRTH'),
-              const SizedBox(height: 8),
-              GestureDetector(
-                onTap: _pickBirthday,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 16, vertical: 16),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: _selectedBirthday != null
-                          ? AppTheme.correct
-                          : AppTheme.cardBorder,
-                    ),
-                  ),
-                  child: Row(
+                // â”€â”€ Header with mascot â”€â”€
+                Center(
+                  child: Column(
                     children: [
-                      const Icon(Icons.calendar_today_outlined,
-                          color: AppTheme.textMuted, size: 20),
-                      const SizedBox(width: 12),
-                      Text(
-                        _selectedBirthday == null
-                            ? 'Select your date of birth'
-                            : _formattedBirthday,
-                        style: TextStyle(
-                          color: _selectedBirthday == null
-                              ? AppTheme.textMuted
-                              : AppTheme.textPrimary,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (_selectedBirthday != null)
-                        Text(
-                          '${_calculateAge(_selectedBirthday!)} years old',
-                          style: const TextStyle(
-                              color: AppTheme.correct,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // ── City ─────────────────────────────────
-              _buildLabel('CITY'),
-              const SizedBox(height: 8),
-              _buildTextField(
-                controller: _cityController,
-                hint: 'Tunis',
-                icon: Icons.location_city_outlined,
-              ),
-              const SizedBox(height: 16),
-
-              // ── BAC Type ─────────────────────────────
-              _buildLabel('BAC TYPE'),
-              const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(
-                  color: AppTheme.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: _selectedBac != null
-                        ? AppTheme.correct
-                        : AppTheme.cardBorder,
-                  ),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _selectedBac,
-                    hint: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16),
-                      child: Row(
-                        children: const [
-                          Icon(Icons.school_outlined,
-                              color: AppTheme.textMuted,
-                              size: 20),
-                          SizedBox(width: 12),
-                          Text('Select your BAC type',
-                              style: TextStyle(
-                                  color: AppTheme.textMuted,
-                                  fontSize: 14)),
+                      Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Container(
+                            width: 140,
+                            height: 140,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(colors: [
+                                AppColors.purple200.withValues(alpha: 0.5),
+                                AppColors.purple200.withValues(alpha: 0),
+                              ]),
+                            ),
+                          ),
+                          ProfessorNovaWidget(
+                            size: 130,
+                            state: NovaState.happy,
+                            enableFloat: true,
+                            enableGlow: true,
+                            glowColor: AppColors.purple400,
+                          ),
                         ],
                       ),
-                    ),
-                    isExpanded: true,
-                    dropdownColor: AppTheme.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 4),
-                    icon: const Icon(Icons.keyboard_arrow_down,
-                        color: AppTheme.textMuted),
-                    items: _bacOptions.map((option) {
-                      return DropdownMenuItem<String>(
-                        value: option,
-                        child: Text(option,
-                            style: const TextStyle(
-                              color: AppTheme.textPrimary,
-                              fontSize: 14,
-                            )),
-                      );
-                    }).toList(),
-                    onChanged: (val) =>
-                        setState(() => _selectedBac = val),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 28),
-
-              // ── Error ─────────────────────────────────
-              if (_error != null)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: AppTheme.wrong.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                        color: AppTheme.wrong.withOpacity(0.4)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.error_outline,
-                          color: AppTheme.wrong, size: 16),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(_error!,
-                            style: const TextStyle(
-                                color: AppTheme.wrong,
-                                fontSize: 13)),
+                      const SizedBox(height: 16),
+                      Text('Complete Your Profile',
+                          style: AppTextStyles.h1,
+                          textAlign: TextAlign.center),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Tell us a bit about yourself to personalize your experience.',
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.bodyLarge,
                       ),
                     ],
                   ),
                 ),
 
-              // ── Save Button ───────────────────────────
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: _isLoading ? null : _saveProfile,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.correct,
-                    foregroundColor: AppTheme.background,
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                const SizedBox(height: 22),
+
+                Center(
+                  child: Column(
+                    children: [
+                      ProfilePhotoPicker(
+                        base64: _photoBase64,
+                        initials: _firstNameController.text.isNotEmpty
+                            ? _firstNameController.text[0]
+                            : ((_authService.currentUser?.email ?? '').isNotEmpty
+                                ? _authService.currentUser!.email![0]
+                                : '?'),
+                        size: 110,
+                        onImagePicked: (b64) =>
+                            setState(() => _photoBase64 = b64),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Tap to add a profile picture',
+                        style: AppTextStyles.caption,
+                      ),
+                    ],
                   ),
-                  child: _isLoading
-                      ? const SizedBox(
-                          height: 20, width: 20,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppTheme.background))
-                      : const Text('Save & Continue →',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15)),
                 ),
-              ),
-              const SizedBox(height: 24),
-            ],
+
+                const SizedBox(height: 28),
+
+                _FieldLabel('FIRST NAME'),
+                const SizedBox(height: 6),
+                PremiumTextField(
+                  controller: _firstNameController,
+                  hint: 'Ahmed',
+                  icon: Icons.person_outline_rounded,
+                  textInputAction: TextInputAction.next,
+                ),
+                const SizedBox(height: 14),
+
+                _FieldLabel('LAST NAME'),
+                const SizedBox(height: 6),
+                PremiumTextField(
+                  controller: _lastNameController,
+                  hint: 'Ben Ali',
+                  icon: Icons.person_outline_rounded,
+                  textInputAction: TextInputAction.next,
+                ),
+                const SizedBox(height: 14),
+
+                _FieldLabel('DATE OF BIRTH'),
+                const SizedBox(height: 6),
+                _DateField(
+                  selected: _selectedBirthday,
+                  formatted: _formattedBirthday,
+                  ageText: _selectedBirthday == null
+                      ? null
+                      : '${_calculateAge(_selectedBirthday!)} yrs',
+                  onTap: _pickBirthday,
+                ),
+                const SizedBox(height: 14),
+
+                _FieldLabel('CITY'),
+                const SizedBox(height: 6),
+                PremiumTextField(
+                  controller: _cityController,
+                  hint: 'Tunis',
+                  icon: Icons.location_city_outlined,
+                  textInputAction: TextInputAction.next,
+                ),
+                const SizedBox(height: 14),
+
+                _FieldLabel('BAC TYPE'),
+                const SizedBox(height: 6),
+                _DropdownField(
+                  value: _selectedBac,
+                  options: _bacOptions,
+                  hint: 'Select your BAC type',
+                  icon: Icons.school_outlined,
+                  onChanged: (val) => setState(() => _selectedBac = val),
+                ),
+
+                const SizedBox(height: 22),
+
+                if (_error != null)
+                  _ErrorBanner(message: _error!),
+
+                const SizedBox(height: 8),
+
+                AppPrimaryButton(
+                  label: _isLoading ? '' : 'Save & Continue',
+                  icon: Icons.arrow_forward_rounded,
+                  loading: _isLoading,
+                  onPressed: _saveProfile,
+                ),
+
+                const SizedBox(height: 24),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildLabel(String text) =>
-      Text(text, style: AppTheme.label);
+class _FieldLabel extends StatelessWidget {
+  final String text;
+  const _FieldLabel(this.text);
+  @override
+  Widget build(BuildContext context) {
+    return Text(text, style: AppTextStyles.label);
+  }
+}
 
-  Widget _buildTextField({
-    required TextEditingController controller,
-    required String hint,
-    required IconData icon,
-  }) {
-    return TextField(
-      controller: controller,
-      style: const TextStyle(
-          color: AppTheme.textPrimary, fontSize: 14),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: const TextStyle(color: AppTheme.textMuted),
-        prefixIcon:
-            Icon(icon, color: AppTheme.textMuted, size: 20),
-        filled: true,
-        fillColor: AppTheme.surface,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:
-              const BorderSide(color: AppTheme.cardBorder),
+class _DateField extends StatelessWidget {
+  final DateTime? selected;
+  final String formatted;
+  final String? ageText;
+  final VoidCallback onTap;
+
+  const _DateField({
+    required this.selected,
+    required this.formatted,
+    required this.ageText,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasValue = selected != null;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppSpacing.durNormal,
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: hasValue ? AppColors.purple50 : AppColors.surface,
+            borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+            border: Border.all(
+              color: hasValue ? AppColors.purple600 : AppColors.border,
+              width: hasValue ? 1.6 : 1,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.calendar_today_rounded,
+                  color: hasValue ? AppColors.purple600 : AppColors.textMuted,
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    hasValue ? formatted : 'Select your date of birth',
+                    style: AppTextStyles.bodyBold.copyWith(
+                      color: hasValue
+                          ? AppColors.textPrimary
+                          : AppColors.textMuted,
+                      fontSize: 15,
+                      fontWeight:
+                          hasValue ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (ageText != null) ...[
+                  AppChip(
+                    label: ageText!,
+                    icon: Icons.cake_rounded,
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:
-              const BorderSide(color: AppTheme.cardBorder),
+      ),
+    );
+  }
+}
+
+class _DropdownField extends StatelessWidget {
+  final String? value;
+  final List<String> options;
+  final String hint;
+  final IconData icon;
+  final ValueChanged<String?> onChanged;
+
+  const _DropdownField({
+    required this.value,
+    required this.options,
+    required this.hint,
+    required this.icon,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasValue = value != null;
+    return AnimatedContainer(
+      duration: AppSpacing.durNormal,
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: hasValue ? AppColors.purple50 : AppColors.surface,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+        border: Border.all(
+          color: hasValue ? AppColors.purple600 : AppColors.border,
+          width: hasValue ? 1.6 : 1,
         ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(
-              color: AppTheme.correct, width: 1.5),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: value,
+          isExpanded: true,
+          dropdownColor: AppColors.surface,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+          icon: Icon(Icons.keyboard_arrow_down_rounded,
+              color: hasValue ? AppColors.purple600 : AppColors.textMuted),
+          items: options
+              .map((opt) => DropdownMenuItem<String>(
+                    value: opt,
+                    child: Text(
+                      opt,
+                      style: AppTextStyles.bodyBold.copyWith(fontSize: 14),
+                    ),
+                  ))
+              .toList(),
+          onChanged: onChanged,
+          selectedItemBuilder: (context) => options
+              .map((opt) => Row(
+                    children: [
+                      Icon(icon,
+                          color: hasValue
+                              ? AppColors.purple600
+                              : AppColors.textMuted,
+                          size: 20),
+                      const SizedBox(width: 12),
+                      Text(opt,
+                          style: AppTextStyles.bodyBold.copyWith(
+                            color: hasValue
+                                ? AppColors.textPrimary
+                                : AppColors.textMuted,
+                            fontSize: 15,
+                          )),
+                    ],
+                  ))
+              .toList(),
         ),
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  final String message;
+  const _ErrorBanner({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.errorLight,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+        border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline_rounded,
+              color: AppColors.error, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -12,7 +12,20 @@
           "package_name": "com.example.qcm_app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "1036476794439-0lrlrf9lq92lulasjee3ip39fo17s4t3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.qcm_app",
+            "certificate_hash": "b1163cead02749413f3263ab3a8e044a1ad80026"
+          }
+        },
+        {
+          "client_id": "1036476794439-05a9arkh7f5n9g77erkp0kd0dhj7r38m.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCwkGrg2mqoPm7qk4UlwFcCQdUrRk_TLE8"
@@ -20,7 +33,63 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1036476794439-05a9arkh7f5n9g77erkp0kd0dhj7r38m.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "1036476794439-006m32fc19v8dp0rkanfdfdcutbuk3tf.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.qcmApp"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1036476794439:android:3ea093094de18265709362",
+        "android_client_info": {
+          "package_name": "com.qcms.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1036476794439-tmtadq6i4jqoos4tods0v25osa7891ua.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.qcms.app",
+            "certificate_hash": "b1163cead02749413f3263ab3a8e044a1ad80026"
+          }
+        },
+        {
+          "client_id": "1036476794439-05a9arkh7f5n9g77erkp0kd0dhj7r38m.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCwkGrg2mqoPm7qk4UlwFcCQdUrRk_TLE8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1036476794439-05a9arkh7f5n9g77erkp0kd0dhj7r38m.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "1036476794439-006m32fc19v8dp0rkanfdfdcutbuk3tf.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.qcmApp"
+              }
+            }
+          ]
         }
       }
     }

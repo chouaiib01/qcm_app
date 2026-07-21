@@ -1,9 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import '../constants/app_theme.dart';
+﻿import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 import '../models/student.dart';
 import '../services/firestore_service.dart';
-import '../services/auth_service.dart';
+import 'profile_screen.dart';
 
 class LeaderboardScreen extends StatefulWidget {
   final Student? currentStudent;
@@ -15,394 +14,372 @@ class LeaderboardScreen extends StatefulWidget {
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
   final _firestoreService = FirestoreService();
-  final _authService      = AuthService();
   List<Student> _students = [];
-  bool _isLoading         = true;
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _testFirestore();
+    _load();
   }
 
-  Future<void> _testFirestore() async {
-    print('Testing Firestore connection...');
-    try {
-      final db       = FirebaseFirestore.instance;
-      final snapshot = await db.collection('students').get();
-      print('Total students found: ${snapshot.docs.length}');
-      for (var doc in snapshot.docs) {
-        print('Student: ${doc.data()}');
-      }
-      _loadLeaderboard();
-    } catch (e) {
-      print('Firestore test error: $e');
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _loadLeaderboard() async {
+  Future<void> _load() async {
+    setState(() => _isLoading = true);
     try {
       final students = await _firestoreService.getLeaderboard();
-      print('Leaderboard loaded: ${students.length} students');
-      if (mounted) {
-        setState(() {
-          _students  = students;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      print('Leaderboard error: $e');
-      if (mounted) setState(() => _isLoading = false);
+      if (!mounted) return;
+      setState(() {
+        _students = students;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
     }
   }
 
   bool _isCurrentUser(Student s) =>
-      s.id == _authService.currentUser?.uid;
-
-  String _getMedal(int rank) {
-    switch (rank) {
-      case 1:  return '🥇';
-      case 2:  return '🥈';
-      case 3:  return '🥉';
-      default: return '#$rank';
-    }
-  }
-
-  Color _getRankColor(int rank) {
-    switch (rank) {
-      case 1:  return const Color(0xFFFFD700);
-      case 2:  return const Color(0xFFC0C0C0);
-      case 3:  return const Color(0xFFCD7F32);
-      default: return AppTheme.textMuted;
-    }
-  }
+      widget.currentStudent != null && s.id == widget.currentStudent!.id;
 
   @override
   Widget build(BuildContext context) {
+    final top3 = _students.take(3).toList();
+    final rest = _students.skip(3).toList();
+
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            // ── Top bar ──────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 16, 20, 0),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.arrow_back_ios,
-                        color: AppTheme.textMuted, size: 18),
-                  ),
-                  Text('Leaderboard', style: AppTheme.subheading),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: _testFirestore,
-                    icon: const Icon(Icons.refresh,
-                        color: AppTheme.textMuted, size: 20),
-                  ),
-                ],
-              ),
-            ),
-
-            if (_isLoading)
-              const Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      CircularProgressIndicator(
-                          color: AppTheme.correct),
-                      SizedBox(height: 16),
-                      Text('Loading leaderboard...',
-                          style: TextStyle(
-                              color: AppTheme.textMuted,
-                              fontSize: 14)),
-                    ],
-                  ),
-                ),
-              )
-            else if (_students.isEmpty)
-              const Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text('🏆',
-                          style: TextStyle(fontSize: 48)),
-                      SizedBox(height: 16),
-                      Text(
-                        'No students yet!\nBe the first to take a quiz.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            color: AppTheme.textMuted,
-                            fontSize: 15),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else
-              Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _loadLeaderboard,
-                  color: AppTheme.correct,
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        elevation: 0,
+        title: Text('Leaderboard', style: AppTextStyles.h2),
+        actions: [
+          IconButton(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded),
+            color: AppColors.textPrimary,
+          ),
+        ],
+      ),
+      body: _isLoading
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.purple600),
+            )
+          : _students.isEmpty
+              ? _emptyState()
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  color: AppColors.purple600,
                   child: ListView(
-                    padding: const EdgeInsets.all(20),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                     children: [
-
-                      // ── Podium (top 3) ────────────
-                      if (_students.isNotEmpty) ...[
-  _buildPodium(),
-  const SizedBox(height: 24),
-],
-
-                      // ── Rest of list ──────────────
-                      if (_students.length > 1) ...[
-                        Text('FULL RANKINGS', style: AppTheme.label),
-                        const SizedBox(height: 12),
-                        ..._students
-                            .skip(3)
-                            .toList()
-                            .asMap()
-                            .entries
-                            .map((entry) {
-                          final rank    = entry.key + 4;
-                          final student = entry.value;
-                          return _buildRow(rank, student);
-                        }),
-                      ],
-
-                      // ── Not in top 10 ─────────────
-                      if (widget.currentStudent != null &&
-                          !_students.any((s) =>
-                              s.id == _authService.currentUser?.uid)) ...[
-                        const SizedBox(height: 16),
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: AppTheme.correct.withOpacity(0.08),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                                color: AppTheme.correct
-                                    .withOpacity(0.3)),
-                          ),
-                          child: const Row(
-                            children: [
-                              Icon(Icons.info_outline,
-                                  color: AppTheme.correct, size: 16),
-                              SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'You\'re not in top 10 yet. Keep going! 💪',
-                                  style: TextStyle(
-                                    color: AppTheme.textSecondary,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
-                            ],
+                      if (top3.length >= 2)
+                        _TopThreePodium(
+                          students: top3,
+                          isCurrent: _isCurrentUser,
+                        )
+                      else if (top3.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 24),
+                          child: Center(
+                            child: Text(
+                              'Need at least 3 players for the podium!',
+                              style: AppTextStyles.bodyLarge,
+                            ),
                           ),
                         ),
+                      const SizedBox(height: AppSpacing.xl),
+                      if (rest.isNotEmpty) ...[
+                        Padding(
+                          padding:
+                              const EdgeInsets.only(left: 4, bottom: 12),
+                          child:
+                              Text('OTHERS', style: AppTextStyles.label),
+                        ),
+                        ...List.generate(rest.length, (i) {
+                          final s = rest[i];
+                          return _RankTile(
+                            rank: i + 4,
+                            student: s,
+                            isCurrent: _isCurrentUser(s),
+                          );
+                        }),
                       ],
-
-                      const SizedBox(height: 20),
                     ],
                   ),
                 ),
-              ),
+    );
+  }
+
+  Widget _emptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Text('ðŸ†', style: TextStyle(fontSize: 64)),
+            const SizedBox(height: 16),
+            Text('No rankings yet', style: AppTextStyles.h2),
+            const SizedBox(height: 8),
+            Text(
+              'Complete quizzes to climb the leaderboard!',
+              textAlign: TextAlign.center,
+              style: AppTextStyles.bodyLarge,
+            ),
           ],
         ),
       ),
     );
   }
+}
 
-  // ── Podium ───────────────────────────────────────
-  Widget _buildPodium() {
-    final first  = _students[0];
-    final second = _students.length > 1 ? _students[1] : null;
-    final third  = _students.length > 2 ? _students[2] : null;
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+//  PODIUM â€” gold / silver / bronze with premium glow
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+class _TopThreePodium extends StatelessWidget {
+  final List<Student> students;
+  final bool Function(Student) isCurrent;
+
+  const _TopThreePodium({required this.students, required this.isCurrent});
+
+  @override
+  Widget build(BuildContext context) {
+    final first = students.isNotEmpty ? students[0] : null;
+    final second = students.length > 1 ? students[1] : null;
+    final third = students.length > 2 ? students[2] : null;
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 28, 16, 18),
       decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.cardBorder),
+        gradient: AppColors.headerGradient,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        boxShadow: AppColors.shadowLg,
       ),
-      child: Column(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          const Text('🏆  Top Rankings',
-              style: TextStyle(
-                color: AppTheme.textPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-              )),
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (second != null)
-                _buildPodiumItem(
-                  student: second,
-                  rank:    2,
-                  medal:   '🥈',
-                  color:   const Color(0xFFC0C0C0),
-                  height:  80,
-                ),
-              _buildPodiumItem(
-                student: first,
-                rank:    1,
-                medal:   '🥇',
-                color:   const Color(0xFFFFD700),
-                height:  110,
-              ),
-              if (third != null)
-                _buildPodiumItem(
-                  student: third,
-                  rank:    3,
-                  medal:   '🥉',
-                  color:   const Color(0xFFCD7F32),
-                  height:  60,
-                ),
-            ],
+          Expanded(
+            child: second != null
+                ? _PodiumColumn(
+                    student: second,
+                    rank: 2,
+                    color: const Color(0xFFC0C0C0),
+                    height: 110,
+                    isCurrent: isCurrent(second),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          Expanded(
+            child: first != null
+                ? _PodiumColumn(
+                    student: first,
+                    rank: 1,
+                    color: AppColors.gold,
+                    height: 140,
+                    isCurrent: isCurrent(first),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          Expanded(
+            child: third != null
+                ? _PodiumColumn(
+                    student: third,
+                    rank: 3,
+                    color: const Color(0xFFCD7F32),
+                    height: 90,
+                    isCurrent: isCurrent(third),
+                  )
+                : const SizedBox.shrink(),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildPodiumItem({
-    required Student student,
-    required int rank,
-    required String medal,
-    required Color color,
-    required double height,
-  }) {
-    final isMe = _isCurrentUser(student);
+class _PodiumColumn extends StatelessWidget {
+  final Student student;
+  final int rank;
+  final Color color;
+  final double height;
+  final bool isCurrent;
+
+  const _PodiumColumn({
+    required this.student,
+    required this.rank,
+    required this.color,
+    required this.height,
+    required this.isCurrent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
-      mainAxisAlignment: MainAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(medal, style: const TextStyle(fontSize: 26)),
-        const SizedBox(height: 6),
-        Container(
-          width: 54,
-          height: 54,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: color.withOpacity(0.15),
-            border: Border.all(
-                color: color, width: isMe ? 3 : 1.5),
-          ),
-          child: Center(
-            child: Text(
-              student.initials,
-              style: TextStyle(
-                color: color,
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
+        Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.topCenter,
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const LinearGradient(
+                  colors: [Colors.white, AppColors.purple100],
+                ),
+                border: Border.all(color: color, width: 3),
+                boxShadow: [
+                  BoxShadow(
+                    color: color.withValues(alpha: 0.45),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Center(
+                child: Text(
+                  student.initials.toUpperCase(),
+                  style: AppTextStyles.subheading.copyWith(
+                    color: AppColors.purple800,
+                    fontSize: 18,
+                  ),
+                ),
               ),
             ),
-          ),
+            Positioned(
+              top: -8,
+              child: Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: color,
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: AppColors.shadowSm,
+                ),
+                child: Center(
+                  child: Text(
+                    '$rank',
+                    style: AppTextStyles.subheading.copyWith(
+                      color: Colors.white,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
-          student.email.split('@')[0],
-          style: const TextStyle(
-            color: AppTheme.textPrimary,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
+          student.firstName.isNotEmpty
+              ? student.firstName
+              : student.email.split('@').first,
+          maxLines: 1,
           overflow: TextOverflow.ellipsis,
+          style: AppTextStyles.subheading.copyWith(
+            color: Colors.white,
+            fontSize: 12,
+          ),
         ),
         Text(
           '${student.totalPoints} pts',
-          style: TextStyle(
-            color: color,
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
+          style: AppTextStyles.caption.copyWith(
+            color: Colors.white.withValues(alpha: 0.85),
+            fontWeight: FontWeight.w600,
+            fontSize: 11,
           ),
         ),
         const SizedBox(height: 8),
         Container(
-          width: 72,
+          width: double.infinity,
           height: height,
           decoration: BoxDecoration(
-            color: color.withOpacity(0.15),
-            borderRadius: const BorderRadius.only(
-              topLeft:  Radius.circular(8),
-              topRight: Radius.circular(8),
-            ),
-            border: Border.all(color: color.withOpacity(0.4)),
+            color: Colors.white.withValues(alpha: 0.15),
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(8)),
           ),
-          child: Center(
-            child: Text(
-              '#$rank',
-              style: TextStyle(
-                color: color,
-                fontWeight: FontWeight.w700,
-                fontSize: 18,
-              ),
+          alignment: Alignment.topCenter,
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            '$rank',
+            style: AppTextStyles.displayLarge.copyWith(
+              color: Colors.white,
+              fontSize: 24,
             ),
           ),
         ),
       ],
     );
   }
+}
 
-  // ── List Row ─────────────────────────────────────
-  Widget _buildRow(int rank, Student student) {
-    final isMe  = _isCurrentUser(student);
-    final color = _getRankColor(rank);
-    final medal = _getMedal(rank);
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+//  RANK TILE â€” scrollable ranking list
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+class _RankTile extends StatelessWidget {
+  final int rank;
+  final Student student;
+  final bool isCurrent;
 
-    return Container(
+  const _RankTile({
+    required this.rank,
+    required this.student,
+    required this.isCurrent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isMe
-            ? AppTheme.correct.withOpacity(0.08)
-            : AppTheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isMe
-              ? AppTheme.correct.withOpacity(0.4)
-              : AppTheme.cardBorder,
-        ),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      elevation: isCurrent ? 1 : 0,
+      border: Border.all(
+        color: isCurrent ? AppColors.purple300 : AppColors.border,
+        width: isCurrent ? 1.5 : 1,
       ),
+      color: isCurrent ? AppColors.purple50 : AppColors.surface,
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => ProfileScreen(student: student)),
+        );
+      },
       child: Row(
         children: [
-          SizedBox(
-            width: 36,
-            child: Text(medal,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    color: color,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14)),
-          ),
-          const SizedBox(width: 10),
           Container(
-            width: 38,
-            height: 38,
+            width: 36,
+            alignment: Alignment.center,
+            child: Text(
+              '$rank',
+              style: AppTextStyles.subheading.copyWith(
+                color: AppColors.textMuted,
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            width: 42,
+            height: 42,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: AppTheme.correct.withOpacity(0.1),
-              border: Border.all(
-                  color: isMe
-                      ? AppTheme.correct
-                      : AppTheme.cardBorder),
+              gradient: const LinearGradient(
+                colors: [AppColors.purple100, AppColors.purple300],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
             ),
             child: Center(
               child: Text(
-                student.initials,
-                style: TextStyle(
-                  color: isMe
-                      ? AppTheme.correct
-                      : AppTheme.textSecondary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
+                student.initials.toUpperCase(),
+                style: AppTextStyles.subheading.copyWith(
+                  color: AppColors.purple800,
+                  fontSize: 14,
                 ),
               ),
             ),
@@ -411,63 +388,52 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    Text(
-                      student.email.split('@')[0],
-                      style: TextStyle(
-                        color: isMe
-                            ? AppTheme.correct
-                            : AppTheme.textPrimary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                      ),
-                    ),
-                    if (isMe) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color:
-                              AppTheme.correct.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: const Text('You',
-                            style: TextStyle(
-                              color: AppTheme.correct,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            )),
-                      ),
-                    ],
-                  ],
+                Text(
+                  student.firstName.isNotEmpty
+                      ? student.fullName
+                      : student.email.split('@').first,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.bodyBold,
                 ),
                 Text(
-                  '${student.levelIcon} ${student.levelName}',
-                  style: const TextStyle(
-                      color: AppTheme.textMuted, fontSize: 12),
+                  '${student.totalPoints} points â€¢ ${student.accuracy} accuracy',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption,
                 ),
               ],
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '${student.totalPoints}',
+          if (isCurrent)
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                gradient: AppColors.brandGradient,
+                borderRadius:
+                    BorderRadius.circular(AppSpacing.radiusPill),
+              ),
+              child: const Text(
+                'YOU',
                 style: TextStyle(
-                  color: isMe ? AppTheme.correct : AppTheme.points,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 10,
+                  letterSpacing: 1,
                 ),
               ),
-              const Text('pts',
-                  style: TextStyle(
-                      color: AppTheme.textMuted, fontSize: 11)),
-            ],
-          ),
+            )
+          else
+            Text(
+              '${student.totalPoints}',
+              style: AppTextStyles.subheading.copyWith(
+                color: AppColors.purple700,
+                fontSize: 16,
+              ),
+            ),
         ],
       ),
     );

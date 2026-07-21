@@ -1,4 +1,4 @@
-package com.example.qcm_app
+package com.qcms.app
 
 import io.flutter.embedding.android.FlutterActivity
 
