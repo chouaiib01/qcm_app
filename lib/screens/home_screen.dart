@@ -158,11 +158,12 @@ class _HomeScreenState extends State<HomeScreen>
     if (selectedChapter == null) return; // user pressed back
     if (!mounted) return;
 
-    final isSpecialCard = SubjectDetailScreen.specialCardOrder.contains(selectedChapter) ||
-        selectedChapter == SubjectDetailScreen.randomAllKey;
+    // Random All is the only special card on the subject detail screen.
+    // Every other entry is a dynamic chapter inside the subject.
+    final isRandomAll = selectedChapter == SubjectDetailScreen.randomAllKey;
 
-    // Clear stale active quiz for special cards
-    if (!widget.isGuest && isSpecialCard) {
+    // Clear stale active quiz for Random All so the user starts fresh.
+    if (!widget.isGuest && isRandomAll) {
       final userId = _authService.currentUser?.uid;
       if (userId != null) {
         await _firestoreService.clearActiveQuiz(userId);
@@ -170,15 +171,8 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     final student = _student ?? Student(id: 'guest', email: 'guest');
-    final quizMode = isSpecialCard ? QuizMode.random : QuizMode.perChapter;
-    final chapter = isSpecialCard ? selectedChapter.replaceAll('__', '') : selectedChapter;
-    final isSyntheticSubject = subject.id == 'homme' ||
-        subject.id == 'femme';
-    // Map card keys to actual Firestore root collection names (brassage → genetique_brassage, etc.)
-    final specialSubcollection = !isSyntheticSubject &&
-        isSpecialCard && selectedChapter != SubjectDetailScreen.randomAllKey
-        ? selectedChapter.replaceAll('__', '') : '';
-    final actualCollection = _firestoreService.resolveSpecialCollection(specialSubcollection);
+    final quizMode = isRandomAll ? QuizMode.random : QuizMode.perChapter;
+    final chapter = isRandomAll ? '' : selectedChapter;
 
     // Batch loop: load 10 questions → quiz → batch results → continue/leave
     bool continueLearning = true;
@@ -189,13 +183,13 @@ class _HomeScreenState extends State<HomeScreen>
 
       // Load a batch of 10 questions
       final batchResult = widget.isGuest
-          ? await _loadGuestBatch(subject, selectedChapter, isSpecialCard)
+          ? await _loadGuestBatch(subject, selectedChapter, isRandomAll)
           : await _firestoreService.getQuestionBatch(
               userId: _authService.currentUser?.uid ?? '',
               subjectId: subject.id,
               chapter: chapter,
-              isSpecialCard: isSpecialCard,
-              specialSubcollection: actualCollection,
+              isSpecialCard: isRandomAll,
+              specialSubcollection: '',
             );
 
       if (batchResult.questions.isEmpty) {
@@ -271,24 +265,25 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// Load a batch for guest users (no saved order, simple shuffle)
   Future<({List<Question> questions, int total, int completed, int remaining})> _loadGuestBatch(
-    Subject subject, String selectedChapter, bool isSpecialCard,
+    Subject subject, String selectedChapter, bool isRandomAll,
   ) async {
     try {
+      // Load all questions for this subject (or root collection for
+      // synthetic homme/femme subjects).
       List<Question> allQuestions;
-      if (selectedChapter == SubjectDetailScreen.hommeKey) {
+      if (subject.id == 'homme') {
         allQuestions = await _firestoreService.getHommeQuestions(subject.id);
-      } else if (selectedChapter == SubjectDetailScreen.femmeKey) {
+      } else if (subject.id == 'femme') {
         allQuestions = await _firestoreService.getFemmeQuestions(subject.id);
-      } else if (isSpecialCard && selectedChapter != SubjectDetailScreen.randomAllKey) {
-        final collectionName = selectedChapter.replaceAll('__', '');
-        final resolved = _firestoreService.resolveSpecialCollection(collectionName);
-        allQuestions = await _firestoreService.getQuestions(resolved);
       } else {
         allQuestions = await _firestoreService.getQuestions(subject.id);
       }
 
-      if (!isSpecialCard && selectedChapter.isNotEmpty) {
-        allQuestions = allQuestions.where((q) => q.chapter == selectedChapter).toList();
+      // Random All: use every question.
+      // Per-chapter: filter to that chapter only.
+      if (!isRandomAll && selectedChapter.isNotEmpty) {
+        allQuestions =
+            allQuestions.where((q) => q.chapter == selectedChapter).toList();
       }
 
       allQuestions.shuffle();

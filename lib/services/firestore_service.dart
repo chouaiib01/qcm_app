@@ -21,34 +21,27 @@ class FirestoreService {
   static const String _femmeSubjectId = 'femme';
 
   /// Maps special card keys to their actual Firestore root collection names.
+  /// Only synthetic subjects (homme/femme) use root collections; every
+  /// other chapter lives inside the SVT subject's questions subcollection.
   static const Map<String, String> _specialRoots = {
     'homme': 'homme',
     'femme': 'femme',
-    'procreation': 'procreation',
-    'brassage': 'genetique_brassage',
-    'diploidie': 'genetique_formelle',
-    'genetique_humaine': 'genetique_humaine',
-    'evolution': 'evolution',
-    'neuro_muscle': 'neuro_muscle',
-    'pression': 'pression',
-    'soi_et_non_soi': 'soi_et_non_soi',
-    'deroulement_dysfonctionnement': 'deroulement_dysfonctionnement',
   };
 
-  /// Resolve a card key (e.g. `brassage`) to its actual Firestore root
-  /// collection name (e.g. `genetique_brassage`). Returns the input as-is
-  /// if no mapping is found.
+  /// Resolve a card key (e.g. `homme`) to its actual Firestore root
+  /// collection name. Returns the input as-is if no mapping is found.
   String resolveSpecialCollection(String key) =>
       _specialRoots[key] ?? key;
 
-  /// Display order for special chapters (first to last).
-  /// Used by the UI to render cards in the correct pedagogical sequence.
-  static const List<String> _specialOrder = [
+  /// Canonical pedagogical order for SVT chapters (first → last).
+  /// Used by the UI to render chapter cards in a stable sequence regardless
+  /// of the order Firebase returns the data in.
+  static const List<String> _chapterOrder = [
     'homme',
     'femme',
     'procreation',
-    'brassage',
-    'diploidie',
+    'genetique_brassage',
+    'genetique_formelle',
     'genetique_humaine',
     'evolution',
     'neuro_muscle',
@@ -56,6 +49,10 @@ class FirestoreService {
     'soi_et_non_soi',
     'deroulement_dysfonctionnement',
   ];
+
+  /// Public view of [_chapterOrder] for consumers that need to render
+  /// the chapters in the canonical sequence.
+  static List<String> get chapterOrder => _chapterOrder;
 
   bool isRootCollection(String subjectId) => _specialRoots.containsKey(subjectId);
 
@@ -240,34 +237,6 @@ class FirestoreService {
     }
   }
 
-  /// Generic loader for any special root collection (or subject subcollection).
-  /// Falls back to the root collection if the subcollection is empty.
-  Future<List<Question>> _getCollectionQuestions({
-    required String subjectId,
-    required String collectionKey,
-    String? subcollectionName,
-  }) async {
-    try {
-      // Try the subject's subcollection first (if name provided)
-      if (subcollectionName != null) {
-        final subSnap = await _db
-            .collection('subjects')
-            .doc(subjectId)
-            .collection(subcollectionName)
-            .get();
-        if (subSnap.docs.isNotEmpty) {
-          return _parseQuestionDocs(subSnap.docs);
-        }
-      }
-      // Fallback to root collection
-      final rootSnap = await _db.collection(collectionKey).get();
-      return _parseQuestionDocs(rootSnap.docs);
-    } catch (e) {
-      debugPrint('Error loading $collectionKey for $subjectId: $e');
-      return [];
-    }
-  }
-
   Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userId) async {
     final progressMap = <String, List<int>>{};
     try {
@@ -280,25 +249,23 @@ class FirestoreService {
               .toList() ??
           [];
 
-      // Load regular subject questions + every special collection in parallel.
+      // Load every question for this subject. For synthetic subjects
+      // (homme / femme) `getQuestions` already reads the root collection;
+      // for the SVT subject it reads `subjects/{id}/questions` which holds
+      // every chapter's QCMs with a `chapter` field.
       final allQuestions = <Question>[];
-      final perCollection = <String, List<Question>>{};
+      try {
+        allQuestions.addAll(await getQuestions(subjectId));
+      } catch (_) {}
 
-      final futures = <String, Future<List<Question>>>{
-        '__questions__': getQuestions(subjectId).catchError((_) => <Question>[]),
-        for (final key in _specialOrder)
-          '__${key}__': _getCollectionQuestions(
-            subjectId: subjectId,
-            collectionKey: _specialRoots[key] ?? key,
-            subcollectionName: key,
-          ).catchError((_) => <Question>[]),
-      };
-
-      final results = await Future.wait(futures.values);
-      final keys = futures.keys.toList();
-      for (var i = 0; i < keys.length; i++) {
-        perCollection[keys[i]] = results[i];
-        allQuestions.addAll(results[i]);
+      // If the subject also has homme/femme subcollections, include them.
+      if (!isRootCollection(subjectId)) {
+        try {
+          allQuestions.addAll(await getHommeQuestions(subjectId));
+        } catch (_) {}
+        try {
+          allQuestions.addAll(await getFemmeQuestions(subjectId));
+        } catch (_) {}
       }
 
       final chapterTotals = <String, int>{};
@@ -326,18 +293,11 @@ class FirestoreService {
         ];
       }
 
-      // Random All: total of all questions across every collection.
+      // Random All: total of every question for this subject.
       final completedAll = allQuestions
           .where((q) => completedIds.contains(q.id))
           .length;
       progressMap['__random_all__'] = [completedAll, allQuestions.length];
-
-      // Per-special-card progress.
-      for (final key in _specialOrder) {
-        final qs = perCollection['__${key}__'] ?? <Question>[];
-        final done = qs.where((q) => completedIds.contains(q.id)).length;
-        progressMap['__${key}__'] = [done, qs.length];
-      }
     } catch (e) {
       debugPrint('Error loading chapter progress: $e');
     }
@@ -361,12 +321,15 @@ class FirestoreService {
           chapters.add(chapter.trim());
         }
       }
-      // Sort chapters numerically (Chapter 1, 2, 3... not 1, 10, 2)
+      // Sort chapters: canonical pedagogical order first, then unknown
+      // chapters alphabetically.
       final sorted = chapters.toList()
         ..sort((a, b) {
-          final numA = _extractChapterNumber(a);
-          final numB = _extractChapterNumber(b);
-          if (numA != null && numB != null) return numA.compareTo(numB);
+          final idxA = _chapterOrder.indexOf(a);
+          final idxB = _chapterOrder.indexOf(b);
+          if (idxA >= 0 && idxB >= 0) return idxA.compareTo(idxB);
+          if (idxA >= 0) return -1;
+          if (idxB >= 0) return 1;
           return a.compareTo(b);
         });
       return sorted;
@@ -374,16 +337,6 @@ class FirestoreService {
       debugPrint('Error loading chapters for $subjectId: $e');
       return [];
     }
-  }
-
-  /// Extract chapter number for proper sorting (e.g., "Chapter 1" -> 1, "Chapitre 2" -> 2)
-  static int? _extractChapterNumber(String chapter) {
-    final regex = RegExp(r'(\d+)');
-    final match = regex.firstMatch(chapter);
-    if (match != null) {
-      return int.tryParse(match.group(1)!);
-    }
-    return null;
   }
 
   /// Translate French chapter names to English for display
