@@ -107,27 +107,50 @@ class FirestoreService {
   }
 
   // Get the number of questions for a given subject
+  /// Returns the canonical question count for a subject by summing every
+/// question source: the loose `subjects/{id}/questions/` collection plus
+/// every chapter subcollection listed in [_chapterOrder]. Synthetic
+/// subjects (`homme` / `femme`) read from their root collection.
   Future<int> getQuestionCount(String subjectId) async {
-    if (_specialRoots.containsKey(subjectId)) {
+    final rootCol = _specialRoots[subjectId];
+    if (rootCol != null) {
       try {
-        final agg = await _db.collection(_specialRoots[subjectId]!).count().get();
+        final agg = await _db.collection(rootCol).count().get();
         return agg.count ?? 0;
       } catch (_) {
         return 0;
       }
     }
-    try {
-      final agg = await _db
+
+    // Sum loose questions + every chapter subcollection in parallel.
+    final futures = <Future<int>>[
+      _db
           .collection('subjects')
           .doc(subjectId)
           .collection('questions')
           .count()
-          .get();
-      return agg.count ?? 0;
-    } catch (e) {
-      debugPrint('Error getting question count for $subjectId: $e');
-      return 0;
+          .get()
+          .then((s) => s.count ?? 0)
+          .catchError((_) => 0),
+    ];
+    for (final chapterName in _chapterOrder) {
+      futures.add(
+        _db
+            .collection('subjects')
+            .doc(subjectId)
+            .collection(chapterName)
+            .count()
+            .get()
+            .then((s) => s.count ?? 0)
+            .catchError((_) => 0),
+      );
     }
+    final counts = await Future.wait(futures);
+    var total = 0;
+    for (final c in counts) {
+      total += c;
+    }
+    return total;
   }
 
   // Fill in the questionCount for every subject in a list
@@ -217,7 +240,7 @@ class FirestoreService {
 
   Future<List<Question>> getQuestions(String subjectId) async {
     try {
-      debugPrint('getQuestions: subjectId=$subjectId, isHomme=${subjectId == _hommeSubjectId}, isFemme=${subjectId == _femmeSubjectId}');
+      debugPrint('getQuestions: subjectId=$subjectId');
 
       // Synthetic subjects (homme / femme) read from their root collection.
       final rootCol = _specialRoots[subjectId];
@@ -226,9 +249,25 @@ class FirestoreService {
         return _parseQuestionDocs(snapshot.docs);
       }
 
-      // Real subjects: read every question from every chapter subcollection.
-      //   subjects/{subjectId}/{chapterName}/questions/{questionId}
+      // Real subjects: read the loose `questions/` collection plus every
+      // chapter subcollection. Loose questions are included so subjects
+      // whose questions haven't been migrated into chapter subcollections
+      // still work (e.g. SVT today has 371 loose docs, 0 chapter docs).
       final questions = <Question>[];
+
+      // 1) Loose questions
+      try {
+        final looseSnap = await _db
+            .collection('subjects')
+            .doc(subjectId)
+            .collection('questions')
+            .get();
+        questions.addAll(_parseQuestionDocs(looseSnap.docs));
+      } catch (e) {
+        debugPrint('getQuestions: loose read failed: $e');
+      }
+
+      // 2) Every chapter subcollection
       for (final chapterName in _chapterOrder) {
         try {
           final snapshot = await _db
@@ -294,9 +333,31 @@ class FirestoreService {
         return progressMap;
       }
 
-      // Real subject: count questions per chapter subcollection in parallel.
+      // Real subject: count loose questions + every chapter subcollection.
+// Total includes BOTH loose and chapter docs so Random All reflects
+// every question the user can be served.
       int totalAll = 0;
       int completedAll = 0;
+
+      // 1) Loose questions
+      try {
+        final looseSnap = await _db
+            .collection('subjects')
+            .doc(subjectId)
+            .collection('questions')
+            .get();
+        final looseIds = looseSnap.docs.map((d) => d.id).toSet();
+        final looseDone = looseIds.where(completedIds.contains).length;
+        completedAll += looseDone;
+        totalAll += looseIds.length;
+        // Surface the loose pool under a synthetic key so the UI can show
+        // progress for the un-migrated questions.
+        progressMap['__loose__'] = [looseDone, looseIds.length];
+      } catch (e) {
+        debugPrint('getChapterProgress: loose read failed: $e');
+      }
+
+      // 2) Per-chapter counts in parallel
       final futures = <String, Future<int>>{};
       for (final chapterName in _chapterOrder) {
         futures[chapterName] = _db
@@ -314,8 +375,8 @@ class FirestoreService {
         final total = counts[i];
         totalAll += total;
         if (total > 0) {
-          // We have to read the question IDs to count completed ones
-          // because Firestore `count()` can't filter by id-in-array client-side.
+          // Read the IDs so we can count completions client-side
+          // (Firestore `count()` can't filter by id-in-array).
           final snap = await _db
               .collection('subjects')
               .doc(subjectId)
