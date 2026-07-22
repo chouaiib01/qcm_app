@@ -106,7 +106,7 @@ const List<_ChapterSpec> _chapterSpecs = [
     key: 'evolution',
     icon: Icons.timeline_rounded,
     gradient: [Color(0xFFF59E0B), Color(0xFFB45309)],
-    group: 'Génétique',
+    group: 'Évolution',
     tagline: 'Théories de l\'évolution',
   ),
   _ChapterSpec(
@@ -134,21 +134,21 @@ const List<_ChapterSpec> _chapterSpecs = [
     key: 'soi_et_non_soi',
     icon: Icons.shield_rounded,
     gradient: [Color(0xFF22C55E), Color(0xFF15803D)],
-    group: 'Immunologie',
+    group: 'Imuunité',
     tagline: 'Système immunitaire',
   ),
   _ChapterSpec(
     key: 'déroulement',
     icon: Icons.cyclone_rounded,
     gradient: [Color(0xFF14B8A6), Color(0xFF0F766E)],
-    group: 'Physiologie',
+    group: 'Imuunité',
     tagline: 'Déroulement normal',
   ),
   _ChapterSpec(
     key: 'dysfonctionnement',
     icon: Icons.warning_rounded,
     gradient: [Color(0xFFE11D48), Color(0xFF9F1239)],
-    group: 'Physiologie',
+    group: 'Imuunité',
     tagline: 'Pathologies et dérèglements',
   ),
 ];
