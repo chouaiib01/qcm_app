@@ -999,9 +999,11 @@ class _SubjectRowCardState extends State<_SubjectRowCard>
             : 0);
     final hasQuestions = questionCount > 0;
 
-    // Two-stop gradient derived from the subject's base color.
-    final base = subject.color;
-    final darker = Color.lerp(base, Colors.black, 0.25) ?? base;
+    // Cool blue → teal gradient (overrides subject.color so every subject
+    // shares the same premium palette).
+    const base = Color(0xFF0EA5E9);   // sky blue
+    const mid = Color(0xFF06B6D4);    // cyan
+    const end = Color(0xFF0E7490);    // deep teal
 
     return AnimatedBuilder(
       animation: _press,
@@ -1025,15 +1027,15 @@ class _SubjectRowCardState extends State<_SubjectRowCard>
               Container(
                 height: 132,
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
+                  gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [base, darker],
+                    colors: [base, mid, end],
                   ),
                   borderRadius: BorderRadius.circular(26),
                   boxShadow: [
                     BoxShadow(
-                      color: base.withValues(alpha: 0.45),
+                      color: mid.withValues(alpha: 0.45),
                       blurRadius: 20,
                       offset: const Offset(0, 10),
                     ),
