@@ -884,7 +884,7 @@ class _HeroStatItem extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
-//  SUBJECTS SECTION — beautiful cards
+//  SUBJECTS SECTION — premium gradient cards
 // ════════════════════════════════════════════════════════════════════════════════
 class _SubjectsSection extends StatelessWidget {
   final List<Subject> subjects;
@@ -905,22 +905,42 @@ class _SubjectsSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('SUBJECTS', style: AppTextStyles.label),
+            Container(
+              width: 4,
+              height: 22,
+              decoration: BoxDecoration(
+                color: AppColors.purple600,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              'MATIÈRES',
+              style: AppTextStyles.label.copyWith(
+                color: AppColors.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.2,
+              ),
+            ),
+            const Spacer(),
             if (subjects.isNotEmpty)
               Text(
-                '${subjects.length} available',
-                style: AppTextStyles.caption,
+                '${subjects.length} disponibles',
+                style: AppTextStyles.caption.copyWith(
+                  color: AppColors.textMuted,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         ...List.generate(subjects.length, (i) {
           final s = subjects[i];
           final prog = subjectProgress[s.id];
           return Padding(
-            padding: EdgeInsets.only(bottom: i < subjects.length - 1 ? 10 : 0),
+            padding: EdgeInsets.only(bottom: i < subjects.length - 1 ? 14 : 0),
             child: _SubjectRowCard(
               subject: s,
               progress: prog,
@@ -935,7 +955,7 @@ class _SubjectsSection extends StatelessWidget {
   }
 }
 
-class _SubjectRowCard extends StatelessWidget {
+class _SubjectRowCard extends StatefulWidget {
   final Subject subject;
   final SubjectProgress? progress;
   final int questionCount;
@@ -950,126 +970,315 @@ class _SubjectRowCard extends StatelessWidget {
     required this.onTap,
   });
 
-  Color get _accentColor => subject.color;
+  @override
+  State<_SubjectRowCard> createState() => _SubjectRowCardState();
+}
+
+class _SubjectRowCardState extends State<_SubjectRowCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _press = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 140),
+  );
+
+  @override
+  void dispose() {
+    _press.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final completedCount = progress?.completedQuestionIds.length ?? 0;
-    // Use questionCount for accurate percentage, fallback to student data if no count
+    final subject = widget.subject;
+    final completedCount = widget.progress?.completedQuestionIds.length ?? 0;
+    final questionCount = widget.questionCount;
     final percent = questionCount > 0
         ? ((completedCount / questionCount) * 100).round().clamp(0, 100)
-        : (student != null ? student!.subjectProgressPercentage(subject.id) : 0);
+        : (widget.student != null
+            ? widget.student!.subjectProgressPercentage(subject.id)
+            : 0);
+    final hasQuestions = questionCount > 0;
 
-    return AppCard(
-      onTap: onTap,
-      padding: const EdgeInsets.all(16),
-      elevation: 1,
+    // Two-stop gradient derived from the subject's base color.
+    final base = subject.color;
+    final darker = Color.lerp(base, Colors.black, 0.25) ?? base;
+
+    return AnimatedBuilder(
+      animation: _press,
+      builder: (context, child) {
+        final scale = 1.0 - (_press.value * 0.025);
+        return Transform.scale(scale: scale, child: child);
+      },
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            _press.forward().then((_) => _press.reverse());
+            widget.onTap();
+          },
+          borderRadius: BorderRadius.circular(26),
+          splashColor: Colors.white.withValues(alpha: 0.12),
+          highlightColor: Colors.white.withValues(alpha: 0.05),
+          child: Stack(
+            children: [
+              // ── Gradient background ─────────────────────────────
+              Container(
+                height: 132,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [base, darker],
+                  ),
+                  borderRadius: BorderRadius.circular(26),
+                  boxShadow: [
+                    BoxShadow(
+                      color: base.withValues(alpha: 0.45),
+                      blurRadius: 20,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Stack(
+                  children: [
+                    // Decorative blobs
+                    Positioned(
+                      top: -30,
+                      right: -30,
+                      child: Container(
+                        width: 130,
+                        height: 130,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withValues(alpha: 0.10),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: -50,
+                      left: 60,
+                      child: Container(
+                        width: 150,
+                        height: 150,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withValues(alpha: 0.06),
+                        ),
+                      ),
+                    ),
+                    // Content
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                      child: Row(
+                        children: [
+                          // ── Emoji badge ──
+                          Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.22),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.35),
+                                width: 1.5,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.15),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
+                            ),
+                            child: Center(
+                              child: Text(
+                                subject.emoji,
+                                style: const TextStyle(fontSize: 36),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          // ── Text column ──
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  subject.name,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.3,
+                                    height: 1.15,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    _MiniPill(
+                                      icon: Icons.quiz_rounded,
+                                      label: hasQuestions
+                                          ? '$questionCount questions'
+                                          : 'Aucune question',
+                                    ),
+                                    const SizedBox(width: 6),
+                                    if (hasQuestions)
+                                      _MiniPill(
+                                        icon: percent == 100
+                                            ? Icons.verified_rounded
+                                            : Icons.timeline_rounded,
+                                        label: percent == 100
+                                            ? 'Terminé'
+                                            : '$percent%',
+                                        highlight: percent == 100,
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          // ── Circular progress ring ──
+                          _CircularProgressBadge(
+                            fraction: percent / 100,
+                            color: Colors.white,
+                            trackOpacity: 0.25,
+                            size: 56,
+                            strokeWidth: 4.5,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small frosted-glass pill used inside the subject card header.
+class _MiniPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool highlight;
+
+  const _MiniPill({
+    required this.icon,
+    required this.label,
+    this.highlight = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: highlight
+            ? const Color(0xFFFBBF24).withValues(alpha: 0.95)
+            : Colors.white.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: highlight
+              ? const Color(0xFFFBBF24)
+              : Colors.white.withValues(alpha: 0.30),
+        ),
+      ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          // ── Subject icon with gradient background ──
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  _accentColor.withValues(alpha: 0.3),
-                  _accentColor.withValues(alpha: 0.1),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: _accentColor.withValues(alpha: 0.4),
-                width: 1.5,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: _accentColor.withValues(alpha: 0.15),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Center(
-              child: Text(
-                subject.emoji,
-                style: const TextStyle(fontSize: 26),
-              ),
+          Icon(
+            icon,
+            color: highlight ? const Color(0xFF78350F) : Colors.white,
+            size: 12,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: highlight ? const Color(0xFF78350F) : Colors.white,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.2,
             ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  subject.name,
-                  style: AppTextStyles.subheading.copyWith(fontSize: 16),
-                ),
-                const SizedBox(height: 6),
-                if (questionCount > 0) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: LinearProgressIndicator(
-                            value: percent / 100,
-                            backgroundColor: _accentColor.withValues(alpha: 0.12),
-                            valueColor: AlwaysStoppedAnimation<Color>(_accentColor),
-                            minHeight: 6,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      SizedBox(
-                        width: 36,
-                        child: Text(
-                          '$percent%',
-                          style: AppTextStyles.caption.copyWith(
-                            color: _accentColor,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 12,
-                          ),
-                          textAlign: TextAlign.right,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '$completedCount / $questionCount completed',
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textMuted,
-                      fontSize: 10,
-                    ),
-                  ),
-                ] else ...[
-                  Text(
-                    'No questions yet',
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textMuted,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Circular progress indicator with animated sweep.
+class _CircularProgressBadge extends StatelessWidget {
+  final double fraction;
+  final Color color;
+  final double trackOpacity;
+  final double size;
+  final double strokeWidth;
+
+  const _CircularProgressBadge({
+    required this.fraction,
+    required this.color,
+    this.trackOpacity = 0.25,
+    this.size = 56,
+    this.strokeWidth = 4,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // Track
+          SizedBox(
+            width: size,
+            height: size,
+            child: CircularProgressIndicator(
+              value: 1.0,
+              strokeWidth: strokeWidth,
+              backgroundColor: Colors.transparent,
+              valueColor:
+                  AlwaysStoppedAnimation<Color>(color.withValues(alpha: trackOpacity)),
             ),
           ),
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: _accentColor.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.arrow_forward_ios_rounded,
-              color: _accentColor,
-              size: 14,
+          // Progress
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: fraction.clamp(0.0, 1.0)),
+            duration: const Duration(milliseconds: 800),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) {
+              return SizedBox(
+                width: size,
+                height: size,
+                child: CircularProgressIndicator(
+                  value: value,
+                  strokeWidth: strokeWidth,
+                  strokeCap: StrokeCap.round,
+                  backgroundColor: Colors.transparent,
+                  valueColor: AlwaysStoppedAnimation<Color>(color),
+                ),
+              );
+            },
+          ),
+          // Center label
+          Center(
+            child: Text(
+              '${(fraction * 100).round()}%',
+              style: TextStyle(
+                color: color,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
         ],
