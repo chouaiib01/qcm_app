@@ -51,6 +51,11 @@ class _QuizScreenState extends State<QuizScreen>
   NovaState _novaState = NovaState.thinking;
   bool _showNova = true;
 
+  /// Total number of questions in the chapter being quizzed. Loaded once
+  /// per quiz session so we don't refetch on every per-question progress
+  /// write.
+  int? _chapterTotalCache;
+
   late final AnimationController _slideController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 380),
@@ -98,17 +103,39 @@ class _QuizScreenState extends State<QuizScreen>
   void _trackChapterProgress(int questionIndex) {
     if (widget.isGuest) return;
     if (questionIndex >= _results.length) return;
+    if (questionIndex >= widget.questions.length) return;
     final userId = AuthService().currentUser?.uid;
     if (userId == null) return;
-    final wasCorrect = _results[questionIndex] >= 1.0;
     final chapter = widget.quizChapter ?? '';
     if (chapter.isEmpty) return;
-    FirestoreService().updateChapterProgress(
-      userId: userId,
-      subjectId: widget.subject.id,
-      chapter: chapter,
-      wasCorrect: wasCorrect,
-    );
+    final questionId = widget.questions[questionIndex].id;
+
+    // Lazily resolve the chapter's total question count, then save the
+    // unique answered ID + the latest total in a single Firestore write.
+    _resolveChapterTotal().then((total) {
+      if (!mounted) return;
+      FirestoreService().updateChapterProgress(
+        userId: userId,
+        subjectId: widget.subject.id,
+        chapter: chapter,
+        questionId: questionId,
+        totalQuestionsInChapter: total,
+      );
+    });
+  }
+
+  Future<int> _resolveChapterTotal() async {
+    if (_chapterTotalCache != null) return _chapterTotalCache!;
+    final chapter = widget.quizChapter ?? '';
+    if (chapter.isEmpty) return 0;
+    try {
+      final questions =
+          await FirestoreService().getQuestionsForChapter(widget.subject.id, chapter);
+      _chapterTotalCache = questions.length;
+      return questions.length;
+    } catch (e) {
+      return 0;
+    }
   }
 
   void _startTimer() {

@@ -26,7 +26,6 @@ class SubjectDetailScreen extends StatefulWidget {
   final Subject subject;
   final List<String> chapters;
   final Map<String, List<int>>? chapterProgress;
-  final Map<String, Map<String, dynamic>>? persistedChapterProgress;
 
   /// Total question count for the entire subject (includes everything in
   /// the subject — used in the header so the user sees the real total).
@@ -38,7 +37,6 @@ class SubjectDetailScreen extends StatefulWidget {
     required this.chapters,
     required this.totalQuestionCount,
     this.chapterProgress,
-    this.persistedChapterProgress,
   });
 
   @override
@@ -351,8 +349,6 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
               child: _ChapterCard(
                 spec: spec,
                 progress: progress?[spec.key],
-                persistedProgress: widget
-                    .persistedChapterProgress?['${widget.subject.id}|${spec.key}'],
                 onTap: () => Navigator.of(context).pop(spec.key),
               ),
             ),
@@ -738,13 +734,11 @@ class _ChapterCard extends StatefulWidget {
   final _ChapterSpec spec;
   final VoidCallback onTap;
   final List<int>? progress;
-  final Map<String, dynamic>? persistedProgress;
 
   const _ChapterCard({
     required this.spec,
     required this.onTap,
     this.progress,
-    this.persistedProgress,
   });
 
   @override
@@ -773,8 +767,6 @@ class _ChapterCardState extends State<_ChapterCard>
         hasProgress ? ((progress.first / progress.last) * 100).round() : 0;
     final displayName =
         SubjectDetailScreen.chapterDisplayNames[spec.key] ?? spec.key;
-    final correctCount = widget.persistedProgress?['correctAnswers'] ?? 0;
-    final wrongCount = widget.persistedProgress?['wrongAnswers'] ?? 0;
 
     return AnimatedBuilder(
       animation: _press,
@@ -915,24 +907,6 @@ class _ChapterCardState extends State<_ChapterCard>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            if (correctCount > 0 || wrongCount > 0) ...[
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  _MiniStat(
-                                    icon: Icons.check_circle_rounded,
-                                    color: const Color(0xFF10B981),
-                                    value: correctCount,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  _MiniStat(
-                                    icon: Icons.cancel_rounded,
-                                    color: const Color(0xFFEF4444),
-                                    value: wrongCount,
-                                  ),
-                                ],
-                              ),
-                            ],
                           ],
                         ),
                       ),
@@ -1034,32 +1008,6 @@ class _CircularIcon extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _MiniStat extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final int value;
-  const _MiniStat(
-      {required this.icon, required this.color, required this.value});
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, color: color, size: 12),
-        const SizedBox(width: 3),
-        Text(
-          '$value',
-          style: TextStyle(
-            color: color,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ],
     );
   }
 }

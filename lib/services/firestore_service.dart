@@ -308,7 +308,7 @@ class FirestoreService {
     }
   }
 
-  Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userId) async {
+Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userId) async {
     final progressMap = <String, List<int>>{};
     try {
       final studentDoc = await _db.collection('students').doc(userId).get();
@@ -317,8 +317,13 @@ class FirestoreService {
       final sp = subjectProgress?[subjectId] as Map<String, dynamic>?;
       final completedIds = (sp?['completedQuestionIds'] as List<dynamic>?)
               ?.map((e) => e.toString())
-              .toList() ??
-          [];
+              .toSet() ??
+          <String>{};
+
+      // Read the user's persisted chapter progress so each chapter card
+      // can render "answered / total" exactly as the user left it.
+      final chapterProgressData =
+          data?['chapterProgress'] as Map<String, dynamic>? ?? {};
 
       // Synthetic subjects (homme / femme) — questions live in a root
       // collection, so we treat them as one anonymous chapter.
@@ -333,60 +338,50 @@ class FirestoreService {
         return progressMap;
       }
 
-      // Real subject: count loose questions + every chapter subcollection.
-// Total includes BOTH loose and chapter docs so Random All reflects
-// every question the user can be served.
-      int totalAll = 0;
-      int completedAll = 0;
+      // Build a map keyed by the raw chapter name (e.g. "homme") from
+      // the saved entries for this subject.
+      final chaptersWithSaved = <String>{};
+      for (final entry in chapterProgressData.entries) {
+        final value = entry.value;
+        if (value is! Map) continue;
+        if (value['subjectId'] != subjectId) continue;
+        final chapter = value['chapter'] as String?;
+        if (chapter == null || chapter.isEmpty) continue;
 
-      // 1) Loose questions
-      try {
-        final looseSnap = await _db
-            .collection('subjects')
-            .doc(subjectId)
-            .collection('questions')
-            .get();
-        final looseIds = looseSnap.docs.map((d) => d.id).toSet();
-        final looseDone = looseIds.where(completedIds.contains).length;
-        completedAll += looseDone;
-        totalAll += looseIds.length;
-        // Surface the loose pool under a synthetic key so the UI can show
-        // progress for the un-migrated questions.
-        progressMap['__loose__'] = [looseDone, looseIds.length];
-      } catch (e) {
-        debugPrint('getChapterProgress: loose read failed: $e');
+        // answeredQuestionIds is the canonical source for the answered
+        // count — arrayUnion prevents duplicates so its length is the
+        // unique number of questions the user has answered in this chapter.
+        final rawIds = (value['answeredQuestionIds'] as List<dynamic>?) ?? [];
+        final uniqueAnswered = rawIds.map((e) => e.toString()).toSet().length;
+        final total = (value['totalQuestions'] as int?) ?? 0;
+
+        progressMap[chapter] = [uniqueAnswered, total];
+        chaptersWithSaved.add(chapter);
       }
 
-      // 2) Per-chapter counts in parallel
-      final futures = <String, Future<int>>{};
+      // For chapters that don't have any saved progress yet, count the
+      // current chapter subcollection so the UI shows the real total.
       for (final chapterName in _chapterOrder) {
-        futures[chapterName] = _db
-            .collection('subjects')
-            .doc(subjectId)
-            .collection(chapterName)
-            .count()
-            .get()
-            .then((snap) => snap.count ?? 0)
-            .catchError((_) => 0);
-      }
-      final counts = await Future.wait(futures.values);
-      final chapterNames = futures.keys.toList();
-      for (var i = 0; i < chapterNames.length; i++) {
-        final total = counts[i];
-        totalAll += total;
-        if (total > 0) {
-          // Read the IDs so we can count completions client-side
-          // (Firestore `count()` can't filter by id-in-array).
+        if (chaptersWithSaved.contains(chapterName)) continue;
+        try {
           final snap = await _db
               .collection('subjects')
               .doc(subjectId)
-              .collection(chapterNames[i])
+              .collection(chapterName)
+              .count()
               .get();
-          final ids = snap.docs.map((d) => d.id).toSet();
-          final done = ids.where(completedIds.contains).length;
-          completedAll += done;
-          progressMap[chapterNames[i]] = [done, total];
+          progressMap[chapterName] = [0, snap.count ?? 0];
+        } catch (_) {
+          progressMap[chapterName] = [0, 0];
         }
+      }
+
+      // Aggregate for Random All: sum every chapter's [answered, total].
+      int totalAll = 0;
+      int completedAll = 0;
+      for (final entry in progressMap.entries) {
+        completedAll += entry.value[0];
+        totalAll += entry.value[1];
       }
 
       progressMap['__random_all__'] = [completedAll, totalAll];
@@ -616,22 +611,32 @@ class FirestoreService {
 
   /// Update per-chapter progress after an answered question.
   /// Uses dot-notation update to avoid overwriting sibling chapter entries.
+  /// Record that the user just answered [questionId] in [chapter]. Uses
+  /// `FieldValue.arrayUnion` so the question ID is only stored once even
+  /// if the user revisits it. Also keeps the chapter's `totalQuestions`
+  /// snapshot up-to-date so the chapter card can render
+  /// "answered / total" without an extra Firestore read.
   Future<void> updateChapterProgress({
     required String userId,
     required String subjectId,
     required String chapter,
-    required bool wasCorrect,
+    required String questionId,
+    required int totalQuestionsInChapter,
   }) async {
     if (chapter.isEmpty) return;
     final chapterKey = '$subjectId|$chapter';
     try {
-      await _db.collection('students').doc(userId).update({
-        'chapterProgress.$chapterKey.subjectId': subjectId,
-        'chapterProgress.$chapterKey.chapter': chapter,
-        'chapterProgress.$chapterKey.answeredQuestions': FieldValue.increment(1),
-        'chapterProgress.$chapterKey.correctAnswers': wasCorrect ? FieldValue.increment(1) : FieldValue.increment(0),
-        'chapterProgress.$chapterKey.wrongAnswers': wasCorrect ? FieldValue.increment(0) : FieldValue.increment(1),
-      });
+      await _db.collection('students').doc(userId).set({
+        'chapterProgress': {
+          chapterKey: {
+            'subjectId': subjectId,
+            'chapter': chapter,
+            'answeredQuestionIds': FieldValue.arrayUnion([questionId]),
+            'totalQuestions': totalQuestionsInChapter,
+            'lastUpdated': FieldValue.serverTimestamp(),
+          },
+        },
+      }, SetOptions(merge: true));
     } catch (e) {
       debugPrint('Error updating chapter progress: $e');
     }

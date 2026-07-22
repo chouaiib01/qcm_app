@@ -151,7 +151,6 @@ class _HomeScreenState extends State<HomeScreen>
           chapters: chapters,
           totalQuestionCount: subject.questionCount,
           chapterProgress: chapterProgress,
-          persistedChapterProgress: _student?.chapterProgress,
         ),
       ),
     );
