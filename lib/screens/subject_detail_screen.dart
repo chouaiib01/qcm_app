@@ -507,9 +507,9 @@ class _HeaderStats extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        _StatPill(icon: Icons.menu_book_rounded, label: '$chapterCount chapitres'),
-        const SizedBox(width: 8),
         _StatPill(icon: Icons.quiz_rounded, label: '$totalQuestions questions'),
+        const SizedBox(width: 8),
+        _StatPill(icon: Icons.menu_book_rounded, label: '$chapterCount chapitres'),
       ],
     );
   }
