@@ -158,6 +158,8 @@ class _HomeScreenState extends State<HomeScreen>
     if (selectedChapter == null) return; // user pressed back
     if (!mounted) return;
 
+    debugPrint('[DEBUG home] selectedChapter="$selectedChapter" subject="${subject.id}" name="${subject.name}"');
+
     // Random All is the only special card on the subject detail screen.
     // Every other entry is a dynamic chapter inside the subject.
     final isRandomAll = selectedChapter == SubjectDetailScreen.randomAllKey;
@@ -189,7 +191,10 @@ class _HomeScreenState extends State<HomeScreen>
               subjectId: subject.id,
               chapter: chapter,
               isSpecialCard: isRandomAll,
-              specialSubcollection: '',
+              // For per-chapter selection, read from that chapter's
+              // subcollection (subjects/{id}/{chapter}/questions).
+              // For Random All, leave it empty so all chapters are unioned.
+              specialSubcollection: isRandomAll ? '' : selectedChapter,
             );
 
       if (batchResult.questions.isEmpty) {
@@ -268,22 +273,20 @@ class _HomeScreenState extends State<HomeScreen>
     Subject subject, String selectedChapter, bool isRandomAll,
   ) async {
     try {
-      // Load all questions for this subject (or root collection for
-      // synthetic homme/femme subjects).
+      // Synthetic subjects (homme/femme) read from their root collection.
       List<Question> allQuestions;
       if (subject.id == 'homme') {
         allQuestions = await _firestoreService.getHommeQuestions(subject.id);
       } else if (subject.id == 'femme') {
         allQuestions = await _firestoreService.getFemmeQuestions(subject.id);
-      } else {
+      } else if (isRandomAll) {
         allQuestions = await _firestoreService.getQuestions(subject.id);
-      }
-
-      // Random All: use every question.
-      // Per-chapter: filter to that chapter only.
-      if (!isRandomAll && selectedChapter.isNotEmpty) {
-        allQuestions =
-            allQuestions.where((q) => q.chapter == selectedChapter).toList();
+      } else {
+        // Per-chapter: read just that chapter's subcollection.
+        allQuestions = await _firestoreService.getQuestionsForChapter(
+          subject.id,
+          selectedChapter,
+        );
       }
 
       allQuestions.shuffle();
@@ -295,6 +298,7 @@ class _HomeScreenState extends State<HomeScreen>
         remaining: (allQuestions.length - batch.length).clamp(0, allQuestions.length),
       );
     } catch (e) {
+      debugPrint('[DEBUG _loadGuestBatch] error: $e');
       return (questions: <Question>[], total: 0, completed: 0, remaining: 0);
     }
   }

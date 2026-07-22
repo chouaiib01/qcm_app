@@ -74,6 +74,11 @@ class FirestoreService {
 
   Future<List<Subject>> getSubjects() async {
     final snapshot = await _db.collection('subjects').get();
+    debugPrint('[DEBUG getSubjects] subjects collection → ${snapshot.docs.length} docs');
+    for (final d in snapshot.docs) {
+      debugPrint('[DEBUG getSubjects]   doc id="${d.id}" data=${d.data()}');
+    }
+
     final subjects = snapshot.docs
         .map((doc) => Subject.fromFirestore(doc.data(), doc.id))
         .toList();
@@ -213,29 +218,54 @@ class FirestoreService {
   Future<List<Question>> getQuestions(String subjectId) async {
     try {
       debugPrint('getQuestions: subjectId=$subjectId, isHomme=${subjectId == _hommeSubjectId}, isFemme=${subjectId == _femmeSubjectId}');
+
+      // Synthetic subjects (homme / femme) read from their root collection.
       final rootCol = _specialRoots[subjectId];
-      final snapshot = rootCol != null
-          ? await _db.collection(rootCol).get()
-          : await _db
-                  .collection('subjects')
-                  .doc(subjectId)
-                  .collection('questions')
-                  .get();
-      debugPrint('getQuestions: got ${snapshot.docs.length} docs for $subjectId');
+      if (rootCol != null) {
+        final snapshot = await _db.collection(rootCol).get();
+        return _parseQuestionDocs(snapshot.docs);
+      }
+
+      // Real subjects: read every question from every chapter subcollection.
+      //   subjects/{subjectId}/{chapterName}/questions/{questionId}
       final questions = <Question>[];
-      for (final doc in snapshot.docs) {
+      for (final chapterName in _chapterOrder) {
         try {
-          questions.add(Question.fromFirestore(doc.data(), doc.id));
+          final snapshot = await _db
+              .collection('subjects')
+              .doc(subjectId)
+              .collection(chapterName)
+              .get();
+          questions.addAll(_parseQuestionDocs(snapshot.docs));
         } catch (e) {
-          debugPrint('Skipping malformed question ${doc.id}: $e');
-          debugPrint('  data: ${doc.data()}');
+          debugPrint('getQuestions: failed reading chapter $chapterName: $e');
         }
       }
+
       debugPrint('getQuestions: parsed ${questions.length} valid questions for $subjectId');
       return questions;
     } catch (e) {
       debugPrint('Error loading questions for $subjectId: $e');
-      rethrow;
+      return [];
+    }
+  }
+
+  /// Load questions for a single chapter only.
+  ///
+  /// Path: `subjects/{subjectId}/{chapter}/questions/{questionId}`.
+  /// Returns an empty list if the chapter does not exist or is empty.
+  Future<List<Question>> getQuestionsForChapter(String subjectId, String chapter) async {
+    try {
+      final snapshot = await _db
+          .collection('subjects')
+          .doc(subjectId)
+          .collection(chapter)
+          .get();
+      debugPrint('[DEBUG getQuestionsForChapter] $subjectId/$chapter → ${snapshot.docs.length} docs');
+      return _parseQuestionDocs(snapshot.docs);
+    } catch (e) {
+      debugPrint('Error loading questions for chapter $chapter: $e');
+      return [];
     }
   }
 
@@ -251,55 +281,54 @@ class FirestoreService {
               .toList() ??
           [];
 
-      // Load every question for this subject. For synthetic subjects
-      // (homme / femme) `getQuestions` already reads the root collection;
-      // for the SVT subject it reads `subjects/{id}/questions` which holds
-      // every chapter's QCMs with a `chapter` field.
-      final allQuestions = <Question>[];
-      try {
-        allQuestions.addAll(await getQuestions(subjectId));
-      } catch (_) {}
-
-      // If the subject also has homme/femme subcollections, include them.
-      if (!isRootCollection(subjectId)) {
+      // Synthetic subjects (homme / femme) — questions live in a root
+      // collection, so we treat them as one anonymous chapter.
+      if (isRootCollection(subjectId)) {
         try {
-          allQuestions.addAll(await getHommeQuestions(subjectId));
+          final all = await getQuestions(subjectId);
+          final done = all.where((q) => completedIds.contains(q.id)).length;
+          progressMap[subjectId] = [done, all.length];
         } catch (_) {}
-        try {
-          allQuestions.addAll(await getFemmeQuestions(subjectId));
-        } catch (_) {}
+        progressMap['__random_all__'] =
+            progressMap[subjectId] ?? [0, 0];
+        return progressMap;
       }
 
-      final chapterTotals = <String, int>{};
-      for (final q in allQuestions) {
-        final ch = q.chapter?.trim();
-        if (ch != null && ch.isNotEmpty) {
-          chapterTotals[ch] = (chapterTotals[ch] ?? 0) + 1;
+      // Real subject: count questions per chapter subcollection in parallel.
+      int totalAll = 0;
+      int completedAll = 0;
+      final futures = <String, Future<int>>{};
+      for (final chapterName in _chapterOrder) {
+        futures[chapterName] = _db
+            .collection('subjects')
+            .doc(subjectId)
+            .collection(chapterName)
+            .count()
+            .get()
+            .then((snap) => snap.count ?? 0)
+            .catchError((_) => 0);
+      }
+      final counts = await Future.wait(futures.values);
+      final chapterNames = futures.keys.toList();
+      for (var i = 0; i < chapterNames.length; i++) {
+        final total = counts[i];
+        totalAll += total;
+        if (total > 0) {
+          // We have to read the question IDs to count completed ones
+          // because Firestore `count()` can't filter by id-in-array client-side.
+          final snap = await _db
+              .collection('subjects')
+              .doc(subjectId)
+              .collection(chapterNames[i])
+              .get();
+          final ids = snap.docs.map((d) => d.id).toSet();
+          final done = ids.where(completedIds.contains).length;
+          completedAll += done;
+          progressMap[chapterNames[i]] = [done, total];
         }
       }
 
-      final chapterCompleted = <String, int>{};
-      for (final q in allQuestions) {
-        if (completedIds.contains(q.id)) {
-          final ch = q.chapter?.trim();
-          if (ch != null && ch.isNotEmpty) {
-            chapterCompleted[ch] = (chapterCompleted[ch] ?? 0) + 1;
-          }
-        }
-      }
-
-      for (final entry in chapterTotals.entries) {
-        progressMap[entry.key] = [
-          chapterCompleted[entry.key] ?? 0,
-          entry.value,
-        ];
-      }
-
-      // Random All: total of every question for this subject.
-      final completedAll = allQuestions
-          .where((q) => completedIds.contains(q.id))
-          .length;
-      progressMap['__random_all__'] = [completedAll, allQuestions.length];
+      progressMap['__random_all__'] = [completedAll, totalAll];
     } catch (e) {
       debugPrint('Error loading chapter progress: $e');
     }
@@ -310,35 +339,32 @@ class FirestoreService {
     if (isRootCollection(subjectId)) {
       return [];
     }
-    try {
-      final snapshot = await _db
-          .collection('subjects')
-          .doc(subjectId)
-          .collection('questions')
-          .get();
-      final chapters = <String>{};
-      for (final doc in snapshot.docs) {
-        final chapter = doc.data()['chapter'] as String?;
-        if (chapter != null && chapter.trim().isNotEmpty) {
-          chapters.add(chapter.trim());
+
+    // In the SVT subject each chapter is its own subcollection:
+    //   subjects/{subjectId}/{chapterName}/questions/{questionId}
+    //
+    // We probe each expected chapter in [_chapterOrder]; only subcollections
+    // that actually contain at least one document are returned. The result is
+    // sorted by [_chapterOrder] (canonical first → last sequence).
+    final chapters = <String>[];
+    for (final chapterName in _chapterOrder) {
+      try {
+        final snapshot = await _db
+            .collection('subjects')
+            .doc(subjectId)
+            .collection(chapterName)
+            .limit(1)
+            .get();
+        if (snapshot.docs.isNotEmpty) {
+          chapters.add(chapterName);
         }
+      } catch (e) {
+        debugPrint('[DEBUG getChapters] probe failed for $chapterName: $e');
       }
-      // Sort chapters: canonical pedagogical order first, then unknown
-      // chapters alphabetically.
-      final sorted = chapters.toList()
-        ..sort((a, b) {
-          final idxA = _chapterOrder.indexOf(a);
-          final idxB = _chapterOrder.indexOf(b);
-          if (idxA >= 0 && idxB >= 0) return idxA.compareTo(idxB);
-          if (idxA >= 0) return -1;
-          if (idxB >= 0) return 1;
-          return a.compareTo(b);
-        });
-      return sorted;
-    } catch (e) {
-      debugPrint('Error loading chapters for $subjectId: $e');
-      return [];
     }
+
+    debugPrint('[DEBUG getChapters] subjectId="$subjectId" → ${chapters.length} non-empty chapters: $chapters');
+    return chapters;
   }
 
   /// Translate French chapter names to English for display
@@ -673,34 +699,43 @@ class FirestoreService {
 
   Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _getQuestionDocs(
     String subjectId, {String specialSubcollection = ''}) async {
-    // Synthetic subjects (homme/femme/procreation) use root collections — ignore specialSubcollection
+    // Synthetic subjects (homme / femme) read from their root collection.
     final isSynthetic = isRootCollection(subjectId);
-    if (!isSynthetic && specialSubcollection.isNotEmpty) {
-      // Try per-subject subcollection first, then fall back to root collection
+    if (isSynthetic) {
+      final snapshot = await _db.collection(subjectId).get();
+      return snapshot.docs;
+    }
+
+    // Real subjects: each chapter is its own subcollection.
+    //
+    // When [specialSubcollection] is given (chapter key from the UI), read
+    // just that chapter.
+    if (specialSubcollection.isNotEmpty) {
+      final snapshot = await _db
+          .collection('subjects')
+          .doc(subjectId)
+          .collection(specialSubcollection)
+          .get();
+      debugPrint('[GET_DOCS] subjects/$subjectId/$specialSubcollection → ${snapshot.docs.length} docs');
+      return snapshot.docs;
+    }
+
+    // No chapter specified (Random All): union every chapter subcollection.
+    final all = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    for (final chapterName in _chapterOrder) {
       try {
         final snapshot = await _db
             .collection('subjects')
             .doc(subjectId)
-            .collection(specialSubcollection)
+            .collection(chapterName)
             .get();
-        debugPrint('[GET_DOCS] subcollection subjects/$subjectId/$specialSubcollection: ${snapshot.docs.length} docs');
-        if (snapshot.docs.isNotEmpty) return snapshot.docs;
+        all.addAll(snapshot.docs);
       } catch (e) {
-        debugPrint('[GET_DOCS] subcollection failed: $e');
-      }
-      try {
-        final snapshot = await _db.collection(specialSubcollection).get();
-        debugPrint('[GET_DOCS] root collection $specialSubcollection: ${snapshot.docs.length} docs');
-        return snapshot.docs;
-      } catch (e) {
-        debugPrint('[GET_DOCS] root collection $specialSubcollection failed: $e');
-        return [];
+        debugPrint('[GET_DOCS] chapter $chapterName failed: $e');
       }
     }
-    final snapshot = isSynthetic
-        ? await _db.collection(subjectId).get()
-        : await _db.collection('subjects').doc(subjectId).collection('questions').get();
-    return snapshot.docs;
+    debugPrint('[GET_DOCS] subjects/$subjectId (all chapters) → ${all.length} docs');
+    return all;
   }
 
   /// Initialize a shuffled question order for a subject/chapter and save it.
@@ -737,17 +772,9 @@ class FirestoreService {
       final docs = await _getQuestionDocs(subjectId, specialSubcollection: specialSubcollection);
       var ids = docs.map((d) => d.id).toList();
 
-      // Filter by chapter only for real chapters — skip special cards
-      final skipFilter = chapter == 'random_all' || _specialRoots.containsKey(chapter);
-      if (chapter.isNotEmpty && !skipFilter) {
-        final normalizedChapter = chapter.trim().toLowerCase();
-        final chapterDocs = docs.where((d) {
-          final ch = d.data()['chapter'] as String?;
-          return ch != null && ch.trim().toLowerCase() == normalizedChapter;
-        });
-        ids = chapterDocs.map((d) => d.id).toList();
-      }
-
+      // _getQuestionDocs already scopes to the correct chapter subcollection
+      // when specialSubcollection is provided, so no per-doc chapter filtering
+      // is needed here anymore.
       ids.shuffle();
 
       debugPrint('[BATCH] initQuestionOrder: key=$key total=${ids.length}');
