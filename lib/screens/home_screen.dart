@@ -149,6 +149,7 @@ class _HomeScreenState extends State<HomeScreen>
         builder: (_) => SubjectDetailScreen(
           subject: subject,
           chapters: chapters,
+          totalQuestionCount: subject.questionCount,
           chapterProgress: chapterProgress,
           persistedChapterProgress: _student?.chapterProgress,
         ),

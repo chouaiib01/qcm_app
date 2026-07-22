@@ -28,10 +28,15 @@ class SubjectDetailScreen extends StatefulWidget {
   final Map<String, List<int>>? chapterProgress;
   final Map<String, Map<String, dynamic>>? persistedChapterProgress;
 
+  /// Total question count for the entire subject (includes everything in
+  /// the subject — used in the header so the user sees the real total).
+  final int totalQuestionCount;
+
   const SubjectDetailScreen({
     super.key,
     required this.subject,
     required this.chapters,
+    required this.totalQuestionCount,
     this.chapterProgress,
     this.persistedChapterProgress,
   });
@@ -168,9 +173,12 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
     final progress = widget.chapterProgress;
 
     // Compute totals for the header stats strip.
-    final randomAllProgress = progress?[SubjectDetailScreen.randomAllKey];
-    final totalQuestions = randomAllProgress?.last ?? 0;
-    final completedQuestions = randomAllProgress?.first ?? 0;
+    // The header uses the subject's REAL total (passed in), not the Random
+    // card's pool — the two numbers can differ when Random draws from a
+    // subset of the subject's questions.
+    final randomProgress = progress?[SubjectDetailScreen.randomAllKey];
+    final totalQuestions = widget.totalQuestionCount;
+    final completedQuestions = randomProgress?.first ?? 0;
 
     // Group chapters by section in canonical order.
     final groups = <String, List<_ChapterSpec>>{};
@@ -211,12 +219,12 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
             sliver: SliverList(
               delegate: SliverChildListDelegate.fixed([
-                // Random All hero card
+                // Random hero card
                 StaggeredEntry(
                   delayMs: 60,
                   child: _RandomAllCard(
                     accentColor: subject.color,
-                    progress: randomAllProgress,
+                    progress: randomProgress,
                     onTap: () =>
                         Navigator.of(context).pop(SubjectDetailScreen.randomAllKey),
                   ),
@@ -663,7 +671,7 @@ class _RandomAllCardState extends State<_RandomAllCard>
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Text(
-                                  'Random All',
+                                  'Random',
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 22,
@@ -673,9 +681,11 @@ class _RandomAllCardState extends State<_RandomAllCard>
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
+                                  // Show only the count IN this card —
+                                  // never the whole-subject total.
                                   hasProgress
                                       ? '${progress.first} / ${progress.last} résolus · $percent%'
-                                      : 'Mélange toutes les questions du sujet',
+                                      : 'Aucune question disponible dans Random',
                                   style: TextStyle(
                                     color: Colors.white.withValues(alpha: 0.92),
                                     fontSize: 13,
@@ -1055,7 +1065,7 @@ class _MiniStat extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  PROGRESS BAR (used by Random All card)
+//  PROGRESS BAR (used by Random card)
 // ─────────────────────────────────────────────────────────────────────────────
 class _ProgressBar extends StatelessWidget {
   final double fraction;
@@ -1137,7 +1147,7 @@ class _EmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Utilise Random All pour pratiquer toutes les questions.',
+            'Utilise Random pour pratiquer toutes les questions.',
             style: AppTextStyles.bodyLarge.copyWith(
               color: AppColors.textSecondary,
               fontSize: 14,
