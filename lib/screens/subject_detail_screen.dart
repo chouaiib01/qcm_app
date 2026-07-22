@@ -8,14 +8,19 @@ class SubjectDetailScreen extends StatefulWidget {
 
   /// Display names for raw Firebase chapter / collection names.
   static const Map<String, String> chapterDisplayNames = {
+    'homme': 'Homme',
+    'femme': 'Femme',
+    'procreation': 'Procréation',
     'genetique_brassage': 'Brassage',
-    'genetique_formelle': 'Diploidie',
+    'genetique_formelle': 'Diploïdie',
     'genetique_humaine': 'Génétique Humaine',
     'evolution': 'Évolution',
-    'neuro_muscle': 'Neuro-Musculaire',
-    'pression': 'Pression',
+    'tissu_nerveux': 'Tissu Nerveux',
+    'neuro': 'Neuro',
+    'muscle': 'Muscle',
     'soi_et_non_soi': 'Soi & Non-Soi',
-    'deroulement_dysfonctionnement': 'Déroulement & Dysfonctionnement',
+    'déroulement': 'Déroulement',
+    'dysfonctionnement': 'Dysfonctionnement',
   };
 
   final Subject subject;

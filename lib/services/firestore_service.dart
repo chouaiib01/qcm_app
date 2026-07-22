@@ -34,8 +34,8 @@ class FirestoreService {
       _specialRoots[key] ?? key;
 
   /// Canonical pedagogical order for SVT chapters (first → last).
-  /// Used by the UI to render chapter cards in a stable sequence regardless
-  /// of the order Firebase returns the data in.
+  /// Must match the `chapter` field values stored on question documents
+  /// in `subjects/{svt_id}/questions/`.
   static const List<String> _chapterOrder = [
     'homme',
     'femme',
@@ -44,10 +44,12 @@ class FirestoreService {
     'genetique_formelle',
     'genetique_humaine',
     'evolution',
-    'neuro_muscle',
-    'pression',
+    'tissu_nerveux',
+    'neuro',
+    'muscle',
     'soi_et_non_soi',
-    'deroulement_dysfonctionnement',
+    'déroulement',
+    'dysfonctionnement',
   ];
 
   /// Public view of [_chapterOrder] for consumers that need to render
