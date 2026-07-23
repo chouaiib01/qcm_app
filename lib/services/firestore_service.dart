@@ -804,7 +804,9 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
     // Real subjects: each chapter is its own subcollection.
     //
     // When [specialSubcollection] is given (chapter key from the UI), read
-    // just that chapter.
+    // just that chapter. If the chapter subcollection is empty (the data
+    // hasn't been migrated yet), fall back to the loose
+    // `subjects/{id}/questions/` pool so the quiz can still start.
     if (specialSubcollection.isNotEmpty) {
       final snapshot = await _db
           .collection('subjects')
@@ -812,10 +814,20 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
           .collection(specialSubcollection)
           .get();
       debugPrint('[GET_DOCS] subjects/$subjectId/$specialSubcollection → ${snapshot.docs.length} docs');
-      return snapshot.docs;
+      if (snapshot.docs.isNotEmpty) return snapshot.docs;
+
+      debugPrint('[GET_DOCS] chapter "$specialSubcollection" empty → falling back to loose pool');
+      final loose = await _db
+          .collection('subjects')
+          .doc(subjectId)
+          .collection('questions')
+          .get();
+      debugPrint('[GET_DOCS] loose pool → ${loose.docs.length} docs');
+      return loose.docs;
     }
 
-    // No chapter specified (Random All): union every chapter subcollection.
+    // No chapter specified (Random All): union every chapter subcollection
+    // plus the loose pool.
     final all = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
     for (final chapterName in _chapterOrder) {
       try {
@@ -829,7 +841,17 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
         debugPrint('[GET_DOCS] chapter $chapterName failed: $e');
       }
     }
-    debugPrint('[GET_DOCS] subjects/$subjectId (all chapters) → ${all.length} docs');
+    try {
+      final loose = await _db
+          .collection('subjects')
+          .doc(subjectId)
+          .collection('questions')
+          .get();
+      all.addAll(loose.docs);
+    } catch (e) {
+      debugPrint('[GET_DOCS] loose pool failed: $e');
+    }
+    debugPrint('[GET_DOCS] subjects/$subjectId (all chapters + loose) → ${all.length} docs');
     return all;
   }
 
