@@ -1013,8 +1013,38 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
       total = savedIds.length;
     }
 
+    // If we still have no order after init, bail out.
     if (savedIds.isEmpty) {
       return (questions: <Question>[], total: 0, completed: 0, remaining: 0);
+    }
+
+    // If the current source has more questions than the saved order,
+    // the saved order is stale (was created when the subcollection was
+    // empty / fell back to the loose pool). Reset and rebuild from the
+    // current source so the user sees the real chapters.
+    try {
+      final sourceCount = specialSubcollection.isNotEmpty && !isRootCollection(subjectId)
+          ? await _db
+              .collection('subjects')
+              .doc(subjectId)
+              .collection(specialSubcollection)
+              .count()
+              .get()
+              .then((s) => s.count ?? 0)
+          : 0;
+      if (sourceCount > savedIds.length + 5) {
+        debugPrint('[BATCH] getQuestionBatch: stale order (saved=${savedIds.length}, source=$sourceCount) — resetting');
+        savedIds = await resetAndInitQuestionOrder(
+          userId: userId,
+          subjectId: subjectId,
+          chapter: chapter,
+          specialSubcollection: specialSubcollection,
+        );
+        position = 0;
+        total = savedIds.length;
+      }
+    } catch (_) {
+      // Count query failed — keep the existing order.
     }
 
     // If we've reached the end, reset (or wrap around)
@@ -1121,6 +1151,30 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
     } catch (e) {
       debugPrint('Error resetting question order: $e');
     }
+  }
+
+  /// Convenience: clear the saved order for a chapter and immediately
+  /// build a fresh shuffled order from the current source. Used when
+  /// the saved order is detected to be stale (e.g. the chapter
+  /// subcollection has grown since the order was last initialized).
+  Future<List<String>> resetAndInitQuestionOrder({
+    required String userId,
+    required String subjectId,
+    String chapter = '',
+    String specialSubcollection = '',
+  }) async {
+    await resetQuestionOrder(
+      userId: userId,
+      subjectId: subjectId,
+      chapter: chapter,
+      specialSubcollection: specialSubcollection,
+    );
+    return initQuestionOrder(
+      userId: userId,
+      subjectId: subjectId,
+      chapter: chapter,
+      specialSubcollection: specialSubcollection,
+    );
   }
 
   // ─── Quiz Progress (with local fallback) ──────────
