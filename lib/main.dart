@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firebase_options.dart';
 import 'theme/app_theme.dart';
 import 'screens/splash_screen.dart';
+import 'services/ad_quota_service.dart';
+import 'services/admob_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +25,13 @@ void main() async {
   } catch (e) {
     // Already configured — safe to ignore
   }
+
+  // Daily rewarded-ad quota (local SharedPreferences).
+  await AdQuotaService.instance.load();
+
+  // AdMob SDK.
+  await AdmobService.instance.init();
+  await AdmobService.instance.preload();
 
   runApp(const QuizApp());
 }

@@ -1,7 +1,10 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../theme/app_theme.dart';
 import '../models/subject.dart';
+import '../services/ad_quota_service.dart';
+import '../services/admob_service.dart';
 import '../models/question.dart';
 import '../models/student.dart';
 import '../services/firestore_service.dart';
@@ -410,7 +413,8 @@ class _HomeScreenState extends State<HomeScreen>
 // ════════════════════════════════════════════════════════════════════════════════
 //  HOME CONTENT — redesigned minimal layout
 // ════════════════════════════════════════════════════════════════════════════════
-class _HomeContent extends StatelessWidget {
+
+class _HomeContent extends StatefulWidget {
   final bool isGuest;
   final bool isOnline;
   final Student? student;
@@ -431,11 +435,18 @@ class _HomeContent extends StatelessWidget {
     required this.onOpenSubject,
   });
 
+  @override
+  State<_HomeContent> createState() => _HomeContentState();
+}
+
+class _HomeContentState extends State<_HomeContent> {
+  void _refreshAds() { if (mounted) setState(() {}); }
+
   String get _firstName {
-    if (isGuest) return 'Student';
-    final f = student?.firstName ?? '';
+    if (widget.isGuest) return 'Student';
+    final f = widget.student?.firstName ?? '';
     if (f.isNotEmpty) return f;
-    return student?.email.split('@').first ?? 'Student';
+    return widget.student?.email.split('@').first ?? 'Student';
   }
 
   String get _greeting {
@@ -446,59 +457,55 @@ class _HomeContent extends StatelessWidget {
   }
 
   String get _motivation {
-    if (isGuest) return 'Sign in to track your progress!';
-    final q = student?.quizzesTaken ?? 0;
+    if (widget.isGuest) return 'Sign in to track your progress!';
+    final q = widget.student?.quizzesTaken ?? 0;
     if (q == 0) return 'Ready to take your first quiz?';
-    if (q < 5) return 'Great start — keep going!';
-    return 'You\'re on a roll today!';
+    if (q < 5) return 'Great start - keep going!';
+    return 'You are on a roll today!';
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = student;
+    final s = widget.student;
     return RefreshIndicator(
-      onRefresh: onRefresh,
+      onRefresh: widget.onRefresh,
       color: Colors.white,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         child: Column(
           children: [
+            _DailyAdCard(onChanged: _refreshAds),
             _HeroSection(
               firstName: _firstName,
               greeting: _greeting,
               motivation: _motivation,
               student: s,
-              isGuest: isGuest,
-              onLogin: onLogin,
+              isGuest: widget.isGuest,
+              onLogin: widget.onLogin,
             ),
-
             const SizedBox(height: 12),
-
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Column(
                 children: [
-                  if (!isOnline && !isGuest) const _OfflineBanner(),
-                  if (isGuest) _GuestBanner(onLogin: onLogin),
+                  if (!widget.isOnline && !widget.isGuest) const _OfflineBanner(),
+                  if (widget.isGuest) _GuestBanner(onLogin: widget.onLogin),
                 ],
               ),
             ),
-
             const SizedBox(height: 8),
-
             StaggeredEntry(
               delayMs: 400,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: _SubjectsSection(
-                  subjects: subjects,
+                  subjects: widget.subjects,
                   student: s,
-                  subjectProgress: s?.subjectProgress ?? {},
-                  onTap: onOpenSubject,
+                  subjectProgress: s?.subjectProgress ?? const {},
+                  onTap: widget.onOpenSubject,
                 ),
               ),
             ),
-
             const SizedBox(height: 32),
           ],
         ),
@@ -506,6 +513,7 @@ class _HomeContent extends StatelessWidget {
     );
   }
 }
+
 
 // ════════════════════════════════════════════════════════════════════════════════
 //  HERO SECTION — purple gradient header with Nova, greeting & stats
@@ -1447,6 +1455,149 @@ class _OfflineState extends StatelessWidget {
             icon: Icons.refresh_rounded,
             onPressed: onRetry,
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// ══════════════════════════════
+//  DAILY AD CARD
+// ══════════════════════════════
+class _DailyAdCard extends StatefulWidget {
+  final VoidCallback onChanged;
+  const _DailyAdCard({required this.onChanged});
+  @override
+  State<_DailyAdCard> createState() => _DailyAdCardState();
+}
+
+class _DailyAdCardState extends State<_DailyAdCard> {
+  bool _watching = false;
+
+  Future<void> _watchAd() async {
+    if (_watching) return;
+    setState(() => _watching = true);
+    final ok = await AdmobService.instance.show();
+    if (!mounted) return;
+    if (ok) {
+      await AdQuotaService.instance.recordAdWatched();
+      unawaited(AdmobService.instance.preload());
+      widget.onChanged();
+      if (AdQuotaService.instance.isCompleteToday) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Daily quota complete - ad-free today!')),
+        );
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ad failed to load. Please try again.')),
+      );
+    }
+    if (mounted) setState(() => _watching = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = AdQuotaService.instance;
+    final done = q.isCompleteToday;
+    final pct = q.progress;
+    final watched = q.adsWatchedToday;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [BoxShadow(color: (done ? Colors.green : AppColors.purple600).withValues(alpha: 0.18), blurRadius: 20, offset: const Offset(0, 6))],
+        border: Border.all(color: (done ? Colors.green : AppColors.purple600).withValues(alpha: 0.20)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: done ? const [Color(0xFF10B981), Color(0xFF059669)] : const [Color(0xFF7C3AED), Color(0xFFA855F7)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(done ? Icons.check_circle_rounded : Icons.play_circle_outline_rounded, color: Colors.white, size: 26),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Daily Ads', style: AppTextStyles.subheading.copyWith(fontSize: 16, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text(
+                    watched >= AdQuotaService.dailyTarget
+                        ? 'watched / AdQuotaService.dailyTarget Completed - Thank you for supporting the app!'
+                        : 'Watch watched of AdQuotaService.dailyTarget short ads today - supports development.',
+                    style: AppTextStyles.body.copyWith(fontSize: 12, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          Stack(children: [
+            Container(
+              height: 10,
+              decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(5)),
+            ),
+            FractionallySizedBox(
+              widthFactor: pct,
+              child: Container(
+                height: 10,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: done ? const [Color(0xFF10B981), Color(0xFF059669)] : const [Color(0xFFA855F7), Color(0xFF7C3AED)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          if (done)
+            Center(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.lock_open_rounded, color: Colors.green.shade600, size: 20),
+                  const SizedBox(width: 6),
+                  Text('No more ads today', style: AppTextStyles.subheading.copyWith(color: Colors.green.shade700, fontSize: 13, fontWeight: FontWeight.w800)),
+                ],
+              ),
+            )
+          else
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _watching ? null : _watchAd,
+                icon: _watching
+                    ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.play_arrow_rounded),
+                label: Text(_watching ? 'Loading...' : 'Watch Ad (q.remaining left)'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.purple600,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+              ),
+            ),
         ],
       ),
     );

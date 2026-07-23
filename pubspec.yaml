@@ -40,6 +40,7 @@ dependencies:
   google_fonts: ^8.1.0
 
   cupertino_icons: ^1.0.6
+  google_mobile_ads: ^5.2.0
   google_sign_in: 6.2.1
   connectivity_plus: ^7.1.1
   shared_preferences: ^2.5.5
