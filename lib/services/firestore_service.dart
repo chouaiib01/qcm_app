@@ -330,6 +330,9 @@ class FirestoreService {
   ///   1. `subjects/{id}/{specialSubcollection}/questions/{id}`
   ///   2. `subjects/{id}/questions/{id}` (loose pool — fallback when the
   ///      per-chapter subcollection hasn't been populated yet)
+  ///
+  /// Always reads from Firestore server (Source.server) so the result
+  /// isn't poisoned by stale offline cache.
   Future<List<Question>> _fetchQuestionsByIds({
     required String subjectId,
     required String specialSubcollection,
@@ -338,13 +341,14 @@ class FirestoreService {
     if (ids.isEmpty) return <Question>[];
     try {
       final isSynthetic = isRootCollection(subjectId);
+      const serverOpts = GetOptions(source: Source.server);
 
       // Synthetic subjects: read from their root collection.
       if (isSynthetic) {
         final snap = await _db
             .collection(subjectId)
             .where(FieldPath.documentId, whereIn: ids)
-            .get();
+            .get(serverOpts);
         final docMap = <String, Map<String, dynamic>>{};
         for (final doc in snap.docs) {
           docMap[doc.id] = doc.data();
@@ -363,7 +367,7 @@ class FirestoreService {
             .doc(subjectId)
             .collection(specialSubcollection)
             .where(FieldPath.documentId, whereIn: ids)
-            .get();
+            .get(serverOpts);
         debugPrint('[FETCH_BY_IDS] subjects/$subjectId/$specialSubcollection → ${snap.docs.length} / ${ids.length} matched');
       }
 
@@ -374,7 +378,7 @@ class FirestoreService {
             .doc(subjectId)
             .collection('questions')
             .where(FieldPath.documentId, whereIn: ids)
-            .get();
+            .get(serverOpts);
         debugPrint('[FETCH_BY_IDS] loose pool fallback → ${snap.docs.length} / ${ids.length} matched');
       }
 
@@ -1057,6 +1061,11 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
 
   /// Load a batch of 10 questions from the saved order at the current position.
   /// Returns (questions, totalInSubject, completedCount, remainingCount).
+  ///
+  /// Force-fetches from Firestore server (bypassing the offline cache)
+  /// for every critical read. The cache previously caused stale "whereIn
+  /// returned 0" results when the saved order was deleted on the server
+  /// but the client kept reading the cached version.
   Future<({List<Question> questions, int total, int completed, int remaining})> getQuestionBatch({
     required String userId,
     required String subjectId,
@@ -1066,24 +1075,54 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
   }) async {
     final key = _orderKey(subjectId, chapter: chapter, specialSubcollection: specialSubcollection);
 
-    // Get saved order and position
-    List<String> savedIds;
-    int position;
-    int total;
+    // ── 1. Read saved order from the server (bypass cache) ───────
+    List<String> savedIds = [];
+    int position = 0;
+    int total = 0;
 
-    final doc = await _db.collection('students').doc(userId).get();
-    final data = doc.data();
-    final orders = data?['questionOrders'] as Map<String, dynamic>?;
-    final orderData = orders?[key] as Map<String, dynamic>?;
+    try {
+      final studentSnap = await _db
+          .collection('students')
+          .doc(userId)
+          .get(const GetOptions(source: Source.server));
+      final orders = studentSnap.data()?['questionOrders'] as Map<String, dynamic>?;
+      final orderData = orders?[key] as Map<String, dynamic>?;
+      if (orderData != null) {
+        savedIds = (orderData['ids'] as List<dynamic>?)?.cast<String>() ?? [];
+        position = orderData['position'] as int? ?? 0;
+        total = orderData['totalQuestions'] as int? ?? savedIds.length;
+      }
+    } catch (e) {
+      debugPrint('[BATCH] saved order read failed: $e');
+    }
 
-    if (orderData != null) {
-      // Use existing saved order
-      savedIds = (orderData['ids'] as List<dynamic>?)?.cast<String>() ?? [];
-      position = orderData['position'] as int? ?? 0;
-      total = orderData['totalQuestions'] as int? ?? savedIds.length;
-    } else {
-      // Initialize new order
-      savedIds = await initQuestionOrder(
+    // ── 2. Validate the saved order against the live source ──────
+    //
+    // If savedIds has more than a handful of IDs and the live source
+    // doesn't exist / returns 0 docs, the order is corrupt — wipe it
+    // and rebuild from the live source. We rebuild (not just reset)
+    // because cache race conditions can otherwise make initQuestionOrder
+    // see the stale order immediately after the delete.
+    final needsRebuild = savedIds.isEmpty;
+    if (!needsRebuild && savedIds.length >= 5) {
+      // Probe 3 IDs across both the chapter subcollection AND the
+      // loose pool to detect a stale order.
+      final sample = savedIds.take(3).toList();
+      final probed = await _fetchQuestionsByIds(
+        subjectId: subjectId,
+        specialSubcollection: specialSubcollection,
+        ids: sample,
+      );
+      if (probed.isEmpty) {
+        debugPrint('[BATCH] getQuestionBatch: saved order is stale (probed 3 IDs → 0 found) — wiping + rebuilding');
+        await _deleteSavedOrder(userId, key);
+        savedIds = [];
+      }
+    }
+
+    // ── 3. Build a fresh order from the live source if needed ────
+    if (savedIds.isEmpty) {
+      savedIds = await _initFreshOrder(
         userId: userId,
         subjectId: subjectId,
         chapter: chapter,
@@ -1093,89 +1132,25 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
       total = savedIds.length;
     }
 
-    // If we still have no order after init, bail out.
     if (savedIds.isEmpty) {
+      debugPrint('[BATCH] getQuestionBatch: no questions in source');
       return (questions: <Question>[], total: 0, completed: 0, remaining: 0);
     }
 
-    // If the current source has more questions than the saved order,
-    // the saved order is stale (was created when the subcollection was
-    // empty / fell back to the loose pool). Reset and rebuild from the
-    // current source so the user sees the real chapters.
-    try {
-      final sourceCount = specialSubcollection.isNotEmpty && !isRootCollection(subjectId)
-          ? await _db
-              .collection('subjects')
-              .doc(subjectId)
-              .collection(specialSubcollection)
-              .count()
-              .get()
-              .then((s) => s.count ?? 0)
-          : 0;
-      if (sourceCount > savedIds.length + 5) {
-        debugPrint('[BATCH] getQuestionBatch: stale order (saved=${savedIds.length}, source=$sourceCount) — resetting');
-        savedIds = await resetAndInitQuestionOrder(
-          userId: userId,
-          subjectId: subjectId,
-          chapter: chapter,
-          specialSubcollection: specialSubcollection,
-        );
-        position = 0;
-        total = savedIds.length;
-      }
-    } catch (_) {
-      // Count query failed — keep the existing order.
+    // ── 4. Wrap around if the user finished all batches ─────────
+    if (position >= savedIds.length) {
+      position = 0;
     }
 
-    // If we've reached the end, reset (or wrap around)
+    // ── 5. Pick the next 10 IDs and fetch them ──────────────────
     final endIndex = (position + batchSize).clamp(0, savedIds.length);
     final batchIds = savedIds.sublist(position, endIndex);
 
-    // Fetch only these 10 questions
-    final List<Question> questions = [];
-    if (batchIds.isNotEmpty) {
-      // For per-chapter taps, try the chapter subcollection first; if
-      // it's empty, fall back to the loose `subjects/{id}/questions/`
-      // pool so chapters that haven't been migrated into per-chapter
-      // subcollections still serve questions from the loose pool.
-      //
-      // _fetchQuestionsByIds already walks the fallback list and
-      // returns the docs in [ids] order.
-      questions.addAll(await _fetchQuestionsByIds(
-        subjectId: subjectId,
-        specialSubcollection: specialSubcollection,
-        ids: batchIds,
-      ));
-
-      // If the lookup found nothing, the saved order is stale (the IDs
-      // refer to docs that no longer exist in the current source).
-      // Reset and rebuild from the live source so the user isn't stuck.
-      if (questions.isEmpty && batchIds.length >= 5) {
-        debugPrint('[BATCH] getQuestionBatch: whereIn returned 0 — resetting order');
-        final freshIds = await resetAndInitQuestionOrder(
-          userId: userId,
-          subjectId: subjectId,
-          chapter: chapter,
-          specialSubcollection: specialSubcollection,
-        );
-        if (freshIds.isNotEmpty) {
-          savedIds = freshIds;
-          position = 0;
-          total = freshIds.length;
-          final newBatch = freshIds.take(batchSize).toList();
-          return _fetchQuestionsByIds(
-            subjectId: subjectId,
-            specialSubcollection: specialSubcollection,
-            ids: newBatch,
-          ).then((qs) => (
-                questions: qs,
-                total: total,
-                completed: 0,
-                remaining: (total - qs.length).clamp(0, total),
-              ));
-        }
-      }
-    }
+    final questions = await _fetchQuestionsByIds(
+      subjectId: subjectId,
+      specialSubcollection: specialSubcollection,
+      ids: batchIds,
+    );
 
     return (
       questions: questions,
@@ -1183,6 +1158,127 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
       completed: position,
       remaining: (total - position - questions.length).clamp(0, total),
     );
+  }
+
+  /// Delete the saved question order for [key] on the server.
+  /// Uses set(merge: true) so other subjects' progress is untouched.
+  Future<void> _deleteSavedOrder(String userId, String key) async {
+    try {
+      final studentSnap = await _db
+          .collection('students')
+          .doc(userId)
+          .get(const GetOptions(source: Source.server));
+      final data = studentSnap.data() ?? {};
+      final orders = Map<String, dynamic>.from(
+          data['questionOrders'] as Map<String, dynamic>? ?? {});
+      orders.remove(key);
+      await _db.collection('students').doc(userId).set({
+        'questionOrders': orders,
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('[BATCH] _deleteSavedOrder failed: $e');
+    }
+  }
+
+  /// Build a fresh shuffled order from the live source and persist it.
+  /// Always reads from Firestore server (no cache).
+  Future<List<String>> _initFreshOrder({
+    required String userId,
+    required String subjectId,
+    String chapter = '',
+    String specialSubcollection = '',
+  }) async {
+    final key = _orderKey(subjectId, chapter: chapter, specialSubcollection: specialSubcollection);
+    try {
+      // Fetch from server so we don't get stale cached docs.
+      final allDocs = await _getQuestionDocsServer(
+        subjectId: subjectId,
+        specialSubcollection: specialSubcollection,
+      );
+      final ids = allDocs.map((d) => d.id).toList()..shuffle();
+      debugPrint('[BATCH] _initFreshOrder: $subjectId/$specialSubcollection → ${ids.length} questions');
+
+      // Persist the order on the server (not cache).
+      final studentSnap = await _db
+          .collection('students')
+          .doc(userId)
+          .get(const GetOptions(source: Source.server));
+      final data = studentSnap.data() ?? {};
+      final orders = Map<String, dynamic>.from(
+          data['questionOrders'] as Map<String, dynamic>? ?? {});
+      orders[key] = {
+        'ids': ids,
+        'position': 0,
+        'totalQuestions': ids.length,
+      };
+      await _db.collection('students').doc(userId).set({
+        'questionOrders': orders,
+      }, SetOptions(merge: true));
+      return ids;
+    } catch (e) {
+      debugPrint('[BATCH] _initFreshOrder failed: $e');
+      return [];
+    }
+  }
+
+  /// Server-side fetch of question docs (no cache) — used by the
+  /// batch loader so the question IDs we save in `questionOrders` are
+  /// the ones currently in Firestore, not the ones from a stale cache.
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _getQuestionDocsServer({
+    required String subjectId,
+    required String specialSubcollection,
+  }) async {
+    if (isRootCollection(subjectId)) {
+      final snap = await _db
+          .collection(subjectId)
+          .get(const GetOptions(source: Source.server));
+      return snap.docs;
+    }
+
+    if (specialSubcollection.isNotEmpty) {
+      var snap = await _db
+          .collection('subjects')
+          .doc(subjectId)
+          .collection(specialSubcollection)
+          .get(const GetOptions(source: Source.server));
+      debugPrint('[GET_DOCS_SERVER] $subjectId/$specialSubcollection → ${snap.docs.length} docs');
+      if (snap.docs.isNotEmpty) return snap.docs;
+
+      // Fallback to loose pool.
+      snap = await _db
+          .collection('subjects')
+          .doc(subjectId)
+          .collection('questions')
+          .get(const GetOptions(source: Source.server));
+      debugPrint('[GET_DOCS_SERVER] loose pool → ${snap.docs.length} docs');
+      return snap.docs;
+    }
+
+    // No chapter specified: union all chapters + loose pool.
+    final all = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    for (final chapterName in _chapterOrder) {
+      try {
+        final snap = await _db
+            .collection('subjects')
+            .doc(subjectId)
+            .collection(chapterName)
+            .get(const GetOptions(source: Source.server));
+        all.addAll(snap.docs);
+      } catch (e) {
+        debugPrint('[GET_DOCS_SERVER] chapter $chapterName failed: $e');
+      }
+    }
+    try {
+      final loose = await _db
+          .collection('subjects')
+          .doc(subjectId)
+          .collection('questions')
+          .get(const GetOptions(source: Source.server));
+      all.addAll(loose.docs);
+    } catch (e) {
+      debugPrint('[GET_DOCS_SERVER] loose pool failed: $e');
+    }
+    return all;
   }
 
   /// Save batch completion: updates question order position.
