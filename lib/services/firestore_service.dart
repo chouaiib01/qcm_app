@@ -325,6 +325,11 @@ class FirestoreService {
   /// Fetch the full question docs for a list of IDs from the correct
   /// subcollection. Used after the saved order is reset and we need to
   /// rebuild a batch immediately.
+  ///
+  /// Resolution order for non-synthetic subjects:
+  ///   1. `subjects/{id}/{specialSubcollection}/questions/{id}`
+  ///   2. `subjects/{id}/questions/{id}` (loose pool — fallback when the
+  ///      per-chapter subcollection hasn't been populated yet)
   Future<List<Question>> _fetchQuestionsByIds({
     required String subjectId,
     required String specialSubcollection,
@@ -333,19 +338,48 @@ class FirestoreService {
     if (ids.isEmpty) return <Question>[];
     try {
       final isSynthetic = isRootCollection(subjectId);
-      final snapshot = isSynthetic
-          ? await _db
-              .collection(subjectId)
-              .where(FieldPath.documentId, whereIn: ids)
-              .get()
-          : await _db
-              .collection('subjects')
-              .doc(subjectId)
-              .collection(specialSubcollection)
-              .where(FieldPath.documentId, whereIn: ids)
-              .get();
+
+      // Synthetic subjects: read from their root collection.
+      if (isSynthetic) {
+        final snap = await _db
+            .collection(subjectId)
+            .where(FieldPath.documentId, whereIn: ids)
+            .get();
+        final docMap = <String, Map<String, dynamic>>{};
+        for (final doc in snap.docs) {
+          docMap[doc.id] = doc.data();
+        }
+        return [
+          for (final id in ids)
+            if (docMap[id] != null) Question.fromFirestore(docMap[id]!, id),
+        ];
+      }
+
+      // Real subjects — try the chapter subcollection first.
+      QuerySnapshot<Map<String, dynamic>>? snap;
+      if (specialSubcollection.isNotEmpty) {
+        snap = await _db
+            .collection('subjects')
+            .doc(subjectId)
+            .collection(specialSubcollection)
+            .where(FieldPath.documentId, whereIn: ids)
+            .get();
+        debugPrint('[FETCH_BY_IDS] subjects/$subjectId/$specialSubcollection → ${snap.docs.length} / ${ids.length} matched');
+      }
+
+      // Fallback to the loose pool if the chapter subcollection is empty.
+      if (snap == null || snap.docs.isEmpty) {
+        snap = await _db
+            .collection('subjects')
+            .doc(subjectId)
+            .collection('questions')
+            .where(FieldPath.documentId, whereIn: ids)
+            .get();
+        debugPrint('[FETCH_BY_IDS] loose pool fallback → ${snap.docs.length} / ${ids.length} matched');
+      }
+
       final docMap = <String, Map<String, dynamic>>{};
-      for (final doc in snapshot.docs) {
+      for (final doc in snap.docs) {
         docMap[doc.id] = doc.data();
       }
       return [
@@ -1100,45 +1134,21 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
     // Fetch only these 10 questions
     final List<Question> questions = [];
     if (batchIds.isNotEmpty) {
-      // Determine the correct collection to query
-      final QuerySnapshot<Map<String, dynamic>> snapshot;
-      final isSynthetic = isRootCollection(subjectId);
-      if (isSynthetic) {
-        snapshot = await _db.collection(subjectId).where(FieldPath.documentId, whereIn: batchIds).get();
-      } else if (specialSubcollection.isNotEmpty) {
-        // Try subcollection first, fall back to root collection
-        var subSnapshot = await _db
-            .collection('subjects')
-            .doc(subjectId)
-            .collection(specialSubcollection)
-            .where(FieldPath.documentId, whereIn: batchIds)
-            .get();
-        if (subSnapshot.docs.isEmpty) {
-          subSnapshot = await _db
-              .collection(specialSubcollection)
-              .where(FieldPath.documentId, whereIn: batchIds)
-              .get();
-        }
-        snapshot = subSnapshot;
-      } else {
-        snapshot = await _db.collection('subjects').doc(subjectId).collection('questions')
-            .where(FieldPath.documentId, whereIn: batchIds).get();
-      }
+      // For per-chapter taps, try the chapter subcollection first; if
+      // it's empty, fall back to the loose `subjects/{id}/questions/`
+      // pool so chapters that haven't been migrated into per-chapter
+      // subcollections still serve questions from the loose pool.
+      //
+      // _fetchQuestionsByIds already walks the fallback list and
+      // returns the docs in [ids] order.
+      questions.addAll(await _fetchQuestionsByIds(
+        subjectId: subjectId,
+        specialSubcollection: specialSubcollection,
+        ids: batchIds,
+      ));
 
-      // Reorder documents to match batchIds order
-      final docMap = <String, Map<String, dynamic>>{};
-      for (final doc in snapshot.docs) {
-        docMap[doc.id] = doc.data();
-      }
-      for (final id in batchIds) {
-        final docData = docMap[id];
-        if (docData != null) {
-          questions.add(Question.fromFirestore(docData, id));
-        }
-      }
-
-      // If the whereIn lookup found nothing, the saved order is stale
-      // (the IDs refer to docs that no longer exist in the current source).
+      // If the lookup found nothing, the saved order is stale (the IDs
+      // refer to docs that no longer exist in the current source).
       // Reset and rebuild from the live source so the user isn't stuck.
       if (questions.isEmpty && batchIds.length >= 5) {
         debugPrint('[BATCH] getQuestionBatch: whereIn returned 0 — resetting order');
