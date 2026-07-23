@@ -322,6 +322,42 @@ class FirestoreService {
     }
   }
 
+  /// Fetch the full question docs for a list of IDs from the correct
+  /// subcollection. Used after the saved order is reset and we need to
+  /// rebuild a batch immediately.
+  Future<List<Question>> _fetchQuestionsByIds({
+    required String subjectId,
+    required String specialSubcollection,
+    required List<String> ids,
+  }) async {
+    if (ids.isEmpty) return <Question>[];
+    try {
+      final isSynthetic = isRootCollection(subjectId);
+      final snapshot = isSynthetic
+          ? await _db
+              .collection(subjectId)
+              .where(FieldPath.documentId, whereIn: ids)
+              .get()
+          : await _db
+              .collection('subjects')
+              .doc(subjectId)
+              .collection(specialSubcollection)
+              .where(FieldPath.documentId, whereIn: ids)
+              .get();
+      final docMap = <String, Map<String, dynamic>>{};
+      for (final doc in snapshot.docs) {
+        docMap[doc.id] = doc.data();
+      }
+      return [
+        for (final id in ids)
+          if (docMap[id] != null) Question.fromFirestore(docMap[id]!, id),
+      ];
+    } catch (e) {
+      debugPrint('Error fetching questions by ids: $e');
+      return <Question>[];
+    }
+  }
+
 Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userId) async {
     final progressMap = <String, List<int>>{};
     try {
@@ -867,13 +903,20 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
     try {
       final key = _orderKey(subjectId, chapter: chapter, specialSubcollection: specialSubcollection);
 
-      // Check if order already exists — but invalidate if totalQuestions is 0 (stale from before fallback fix)
+      // Check if order already exists — but invalidate if totalQuestions is 0
+      // (stale from before the subcollection was populated).
       final existing = await getSavedQuestionOrder(
-        userId: userId, subjectId: subjectId, chapter: chapter,
+        userId: userId,
+        subjectId: subjectId,
+        chapter: chapter,
+        specialSubcollection: specialSubcollection,
       );
       if (existing != null && existing.isNotEmpty) {
         final existingTotal = await getSavedOrderTotal(
-          userId: userId, subjectId: subjectId, chapter: chapter,
+          userId: userId,
+          subjectId: subjectId,
+          chapter: chapter,
+          specialSubcollection: specialSubcollection,
         );
         if (existingTotal > 0) {
           debugPrint('[BATCH] initQuestionOrder: reusing existing order key=$key total=$existingTotal');
@@ -882,7 +925,10 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
         // Stale order with 0 questions — delete it and re-initialize
         debugPrint('[BATCH] initQuestionOrder: discarding stale empty order key=$key');
         await resetQuestionOrder(
-          userId: userId, subjectId: subjectId, chapter: chapter,
+          userId: userId,
+          subjectId: subjectId,
+          chapter: chapter,
+          specialSubcollection: specialSubcollection,
         );
       }
 
@@ -1088,6 +1134,35 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
         final docData = docMap[id];
         if (docData != null) {
           questions.add(Question.fromFirestore(docData, id));
+        }
+      }
+
+      // If the whereIn lookup found nothing, the saved order is stale
+      // (the IDs refer to docs that no longer exist in the current source).
+      // Reset and rebuild from the live source so the user isn't stuck.
+      if (questions.isEmpty && batchIds.length >= 5) {
+        debugPrint('[BATCH] getQuestionBatch: whereIn returned 0 — resetting order');
+        final freshIds = await resetAndInitQuestionOrder(
+          userId: userId,
+          subjectId: subjectId,
+          chapter: chapter,
+          specialSubcollection: specialSubcollection,
+        );
+        if (freshIds.isNotEmpty) {
+          savedIds = freshIds;
+          position = 0;
+          total = freshIds.length;
+          final newBatch = freshIds.take(batchSize).toList();
+          return _fetchQuestionsByIds(
+            subjectId: subjectId,
+            specialSubcollection: specialSubcollection,
+            ids: newBatch,
+          ).then((qs) => (
+                questions: qs,
+                total: total,
+                completed: 0,
+                remaining: (total - qs.length).clamp(0, total),
+              ));
         }
       }
     }
