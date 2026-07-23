@@ -291,17 +291,31 @@ class FirestoreService {
 
   /// Load questions for a single chapter only.
   ///
-  /// Path: `subjects/{subjectId}/{chapter}/questions/{questionId}`.
-  /// Returns an empty list if the chapter does not exist or is empty.
+  /// Tries `subjects/{subjectId}/{chapter}/questions/` first. If that
+  /// subcollection is empty (or doesn't exist), falls back to the loose
+  /// `subjects/{subjectId}/questions/` collection so the chapter card
+  /// still has something to load until the data is migrated.
   Future<List<Question>> getQuestionsForChapter(String subjectId, String chapter) async {
     try {
-      final snapshot = await _db
+      // 1) Try the chapter subcollection first
+      final chapterSnap = await _db
           .collection('subjects')
           .doc(subjectId)
           .collection(chapter)
           .get();
-      debugPrint('[DEBUG getQuestionsForChapter] $subjectId/$chapter → ${snapshot.docs.length} docs');
-      return _parseQuestionDocs(snapshot.docs);
+      debugPrint('[DEBUG getQuestionsForChapter] $subjectId/$chapter → ${chapterSnap.docs.length} docs');
+      if (chapterSnap.docs.isNotEmpty) {
+        return _parseQuestionDocs(chapterSnap.docs);
+      }
+
+      // 2) Fallback: loose questions for this subject
+      final looseSnap = await _db
+          .collection('subjects')
+          .doc(subjectId)
+          .collection('questions')
+          .get();
+      debugPrint('[DEBUG getQuestionsForChapter] loose fallback → ${looseSnap.docs.length} docs');
+      return _parseQuestionDocs(looseSnap.docs);
     } catch (e) {
       debugPrint('Error loading questions for chapter $chapter: $e');
       return [];
@@ -361,6 +375,9 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
 
       // For chapters that don't have any saved progress yet, count the
       // current chapter subcollection so the UI shows the real total.
+      // If the chapter subcollection is empty, fall back to the loose
+      // `questions/` pool so chapters with no migrated data still report
+      // a meaningful total.
       for (final chapterName in _chapterOrder) {
         if (chaptersWithSaved.contains(chapterName)) continue;
         try {
@@ -370,7 +387,19 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
               .collection(chapterName)
               .count()
               .get();
-          progressMap[chapterName] = [0, snap.count ?? 0];
+          var total = snap.count ?? 0;
+          if (total == 0) {
+            // Fallback to loose questions so the chapter card shows a
+            // usable "X / Y" instead of "0 / 0".
+            final looseSnap = await _db
+                .collection('subjects')
+                .doc(subjectId)
+                .collection('questions')
+                .count()
+                .get();
+            total = looseSnap.count ?? 0;
+          }
+          progressMap[chapterName] = [0, total];
         } catch (_) {
           progressMap[chapterName] = [0, 0];
         }
