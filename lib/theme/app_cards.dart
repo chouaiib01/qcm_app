@@ -5,7 +5,7 @@ import 'app_text_styles.dart';
 
 /// Premium soft white card with optional tap handler, gradient and shadow.
 ///
-/// This is the default container used across Home, Quiz, Profile, Leaderboard
+/// This is the default container used across Home, Quiz, Profile
 /// and Friend screens. It guarantees consistent corner radii, shadows, and
 /// surface tint.
 class AppCard extends StatelessWidget {

@@ -316,13 +316,6 @@ class FriendsService {
     await batch.commit();
   }
 
-  // ─── Friend leaderboard ───────────────────────────
-
-  Future<List<Friend>> getFriendLeaderboard(String myUid) async {
-    final friends = await getFriends(myUid);
-    return friends;
-  }
-
   // ─── Challenges ───────────────────────────────────
 
   Stream<List<Challenge>> activeChallengesStream(String myUid) {

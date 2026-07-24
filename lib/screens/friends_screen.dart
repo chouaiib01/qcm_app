@@ -3,9 +3,7 @@ import '../theme/app_theme.dart';
 import '../models/friend.dart';
 import '../models/friend_request.dart';
 import '../services/friends_service.dart';
-import '../services/auth_service.dart';
-import 'friend_leaderboard_screen.dart';
-import 'challenge_setup_screen.dart';
+import '../services/auth_service.dart';import 'challenge_setup_screen.dart';
 import 'challenge_history_screen.dart';
 
 class FriendsScreen extends StatefulWidget {
@@ -126,12 +124,6 @@ class _FriendsScreenState extends State<FriendsScreen>
                         color: AppColors.purple700, size: 22),
                     tooltip: 'Challenge history',
                   ),
-                  IconButton(
-                    onPressed: () => _openLeaderboard(myUid),
-                    icon: const Icon(Icons.leaderboard_rounded,
-                        color: AppColors.purple700, size: 22),
-                    tooltip: 'Friend leaderboard',
-                  ),
                 ],
               ),
             ),
@@ -236,14 +228,6 @@ class _FriendsScreenState extends State<FriendsScreen>
     );
   }
 
-  void _openLeaderboard(String myUid) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => FriendLeaderboardScreen(myUid: myUid),
-      ),
-    );
-  }
 }
 
 class _BadgeChip extends StatelessWidget {

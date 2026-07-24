@@ -1530,21 +1530,5 @@ Future<Map<String, List<int>>> getChapterProgress(String subjectId, String userI
       debugPrint('Error marking stats applied: $e');
     }
   }
-
-  // ─── Leaderboard ──────────────────────────────────
-
-  Future<List<Student>> getLeaderboard() async {
-    try {
-      final snapshot = await _db.collection('students').get();
-      final students = snapshot.docs
-          .map((doc) => Student.fromFirestore(doc.data(), doc.id))
-          .toList();
-      students.sort(
-          (a, b) => b.totalPoints.compareTo(a.totalPoints));
-      return students.take(10).toList();
-    } catch (e) {
-      debugPrint('Leaderboard error: $e');
-      return [];
-    }
-  }
 }
+
