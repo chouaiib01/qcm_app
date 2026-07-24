@@ -50,9 +50,10 @@ class AdQuotaService {
   bool get isCompleteToday => _adsWatchedToday >= dailyTarget;
 
 
+  String _two(int v) => v.toString().padLeft(2, '0');
+
   String _todayKey() {
     final n = DateTime.now();
-    String p(int v) => v.toString().padLeft(2, '0');
-    return p(n.year) + '-' + p(n.month) + '-' + p(n.day);
+    return '${n.year}-${_two(n.month)}-${_two(n.day)}';
   }
 }

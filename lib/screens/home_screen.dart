@@ -130,8 +130,26 @@ class _HomeScreenState extends State<HomeScreen>
     ).then((_) => _loadData());
   }
 
+  int _navCount = 0;
+
+  static const int _autoEnforceEvery = 4;
+
+  Future<void> _maybeAutoShowAd() async {
+    if (!mounted) return;
+    if (AdQuotaService.instance.isCompleteToday) return;
+    _navCount++;
+    if (_navCount < _autoEnforceEvery) return;
+    _navCount = 0;
+    final ok = await AdmobService.instance.show();
+    if (!mounted) return;
+    if (ok) {
+      await AdQuotaService.instance.recordAdWatched();
+      if (mounted) setState({});
+    }
+  }
   Future<void> _openSubject(Subject subject) async {
     if (!mounted) return;
+    await _maybeAutoShowAd();
 
     // Load chapters and chapter progress in parallel
     final results = await Future.wait([
