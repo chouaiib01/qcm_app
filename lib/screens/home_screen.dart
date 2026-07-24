@@ -144,7 +144,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     if (ok) {
       await AdQuotaService.instance.recordAdWatched();
-      if (mounted) setState({});
+      if (mounted) setState(() {});
     }
   }
   Future<void> _openSubject(Subject subject) async {
