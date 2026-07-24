@@ -83,7 +83,9 @@ class AdmobService {
   /// daily counter never increments on partial / failed views.
   Future<bool> show() async {
     if (_ad == null) {
-      await preload();
+      try {
+        await preload();
+      } catch (_) { return false; }
       if (_ad == null) return false;
     }
     final ad = _ad!;
