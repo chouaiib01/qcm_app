@@ -14,7 +14,7 @@ import '../widgets/premium_bottom_nav_bar.dart';
 import 'quiz_screen.dart';
 import 'login_screen.dart';
 import 'welcome_screen.dart';
-import 'profile_screen.dart';import 'friends_screen.dart';
+import 'profile_screen.dart';
 import '../models/quiz_mode.dart';
 import 'subject_detail_screen.dart';
 import 'batch_results_screen.dart';
@@ -342,7 +342,6 @@ class _HomeScreenState extends State<HomeScreen>
   Widget build(BuildContext context) {
     final items = const [
       PremiumNavItem(icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home'),
-      PremiumNavItem(icon: Icons.people_outline_rounded, activeIcon: Icons.people_rounded, label: 'Challenges'),
       PremiumNavItem(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
     ];
 
@@ -374,15 +373,6 @@ class _HomeScreenState extends State<HomeScreen>
                             ),
                           ),
               ),
-            ],
-            onDidRemovePage: (page) {},
-          ),
-
-          // ── Tab 1: Challenges ─────────────────────────
-          Navigator(
-            key: _navKeys[1],
-            pages: [
-              const MaterialPage(child: FriendsScreen()),
             ],
             onDidRemovePage: (page) {},
           ),

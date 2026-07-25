@@ -6,7 +6,7 @@ import 'app_text_styles.dart';
 /// Premium soft white card with optional tap handler, gradient and shadow.
 ///
 /// This is the default container used across Home, Quiz, Profile
-/// and Friend screens. It guarantees consistent corner radii, shadows, and
+/// and Quiz screens. It guarantees consistent corner radii, shadows, and
 /// surface tint.
 class AppCard extends StatelessWidget {
   final Widget child;
@@ -72,7 +72,7 @@ class AppCard extends StatelessWidget {
 }
 
 /// Accent / feature card with a colored icon header. Used for "Daily
-/// Challenge", "Friend Challenges", "Leaderboard" tiles on Home.
+/// Daily Quiz, Leaderboard, and Friends tiles on Home.
 class AppFeatureCard extends StatelessWidget {
   final String title;
   final String? subtitle;
@@ -175,7 +175,7 @@ class AppFeatureCard extends StatelessWidget {
   }
 }
 
-/// Large hero card for top-of-screen content (e.g. daily challenge banner).
+/// Large hero card for top-of-screen content (e.g. a daily progress banner).
 class AppHeroCard extends StatelessWidget {
   final String title;
   final String? subtitle;

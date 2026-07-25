@@ -304,7 +304,7 @@ class _Headline extends StatelessWidget {
               end: Offset.zero,
             ).animate(subAnim),
             child: Text(
-              'Learn faster through quizzes, challenges,\nand smart explanations.',
+              'Learn faster through quizzes and smart explanations.',
               textAlign: TextAlign.center,
               style: AppTextStyles.bodyLarge.copyWith(
                 color: AppColors.textSecondary,
@@ -330,19 +330,9 @@ class _FeatureGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final features = <_FeatureItem>[
       _FeatureItem(
-        icon: Icons.local_fire_department_rounded,
-        color: const Color(0xFFEF4444),
-        title: 'Daily Challenges',
-      ),
-      _FeatureItem(
         icon: Icons.bolt_rounded,
         color: AppColors.gold,
         title: 'XP & Levels',
-      ),
-      _FeatureItem(
-        icon: Icons.emoji_events_rounded,
-        color: AppColors.purple700,
-        title: 'Friend Competitions',
       ),
       _FeatureItem(
         icon: Icons.calendar_today_rounded,
