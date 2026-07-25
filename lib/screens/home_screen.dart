@@ -135,7 +135,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _onAutoAdResult() async {
     if (!mounted) return;
-    setState({});
+    setState(() {});
   }
 
   Future<void> _openSubject(Subject subject) async {
@@ -1480,6 +1480,7 @@ class _DailyAdCardState extends State<_DailyAdCard> {
     setState(() => _watching = true);
     // Route through the enforcement service so the manual flow still
     // goes through the same single-quota / single-flight funnel.
+    final messenger = ScaffoldMessenger.of(context);
     final ok = await AdEnforcementService.instance.showManualAd();
     if (!mounted) return;
     if (ok) {
@@ -1487,12 +1488,12 @@ class _DailyAdCardState extends State<_DailyAdCard> {
       unawaited(AdmobService.instance.preload());
       widget.onChanged();
       if (AdQuotaService.instance.isCompleteToday) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           const SnackBar(content: Text('Daily quota complete - ad-free today!')),
         );
       }
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(content: Text('Ad failed to load. Please try again.')),
       );
     }
