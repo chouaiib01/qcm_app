@@ -8,6 +8,8 @@ class AdQuotaService {
   static final AdQuotaService instance = AdQuotaService._();
 
   static const int dailyTarget = 2;
+  // Change here if we ever decide to require
+ // 3 or 4 ads per day.
   static const String _kCount = 'ad_quota_count';
   static const String _kDate = 'ad_quota_date';
 

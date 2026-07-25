@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import '../models/subject.dart';
 import '../services/ad_quota_service.dart';
 import '../services/admob_service.dart';
+import '../services/ad_enforcement_service.dart';
 import '../models/question.dart';
 import '../models/student.dart';
 import '../services/firestore_service.dart';
@@ -110,6 +111,10 @@ class _HomeScreenState extends State<HomeScreen>
       _isOffline = false;
       _isOnline = isOnline;
     });
+
+    // Returning to the Home screen is a good moment to consider an auto ad.
+    unawaited(AdEnforcementService.instance.onInteraction(AdTrigger.homeResumed));
+
   }
 
   Future<void> _logout() async {
@@ -128,26 +133,18 @@ class _HomeScreenState extends State<HomeScreen>
     ).then((_) => _loadData());
   }
 
-  int _navCount = 0;
-
-  static const int _autoEnforceEvery = 4;
-
-  Future<void> _maybeAutoShowAd() async {
+  Future<void> _onAutoAdResult() async {
     if (!mounted) return;
-    if (AdQuotaService.instance.isCompleteToday) return;
-    _navCount++;
-    if (_navCount < _autoEnforceEvery) return;
-    _navCount = 0;
-    final ok = await AdmobService.instance.show();
-    if (!mounted) return;
-    if (ok) {
-      await AdQuotaService.instance.recordAdWatched();
-      if (mounted) setState(() {});
-    }
+    setState({});
   }
+
   Future<void> _openSubject(Subject subject) async {
     if (!mounted) return;
-    await _maybeAutoShowAd();
+    // Natural transition moment - let the enforcement service decide
+    // whether to serve a rewarded ad here.
+    unawaited(AdEnforcementService.instance
+        .onInteraction(AdTrigger.subjectOpened)
+        .then((shown) { if (shown) _onAutoAdResult(); }));
 
     // Load chapters and chapter progress in parallel
     final results = await Future.wait([
@@ -232,6 +229,11 @@ class _HomeScreenState extends State<HomeScreen>
       if (totalQuestions == 0) totalQuestions = batchResult.total;
       if (!mounted) return;
 
+      // Natural moment for enforcement to consider showing a rewarded ad.
+      // Fire-and-forget; the service decides cooldown/quota/trigger logic.
+      unawaited(AdEnforcementService.instance
+          .onInteraction(AdTrigger.quizStarted));
+
       // Push QuizScreen — it pops with batch data when done
       final batchData = await Navigator.of(context, rootNavigator: true).push<Map<String, dynamic>>(
         MaterialPageRoute(
@@ -258,6 +260,10 @@ class _HomeScreenState extends State<HomeScreen>
       final remaining = (totalQuestions - localCompleted).clamp(0, totalQuestions);
 
       debugPrint('[HOME] batch done: localCompleted=$localCompleted total=$totalQuestions remaining=$remaining');
+
+      // Natural post-quiz enforcement moment.
+      unawaited(AdEnforcementService.instance
+          .onInteraction(AdTrigger.quizCompleted));
 
       // Show BatchResultsScreen
       final shouldContinue = await Navigator.of(context, rootNavigator: true).push<bool>(
@@ -1472,7 +1478,9 @@ class _DailyAdCardState extends State<_DailyAdCard> {
   Future<void> _watchAd() async {
     if (_watching) return;
     setState(() => _watching = true);
-    final ok = await AdmobService.instance.show();
+    // Route through the enforcement service so the manual flow still
+    // goes through the same single-quota / single-flight funnel.
+    final ok = await AdEnforcementService.instance.showManualAd();
     if (!mounted) return;
     if (ok) {
       await AdQuotaService.instance.recordAdWatched();
