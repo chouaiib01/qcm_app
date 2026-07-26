@@ -1465,6 +1465,9 @@ class _OfflineState extends StatelessWidget {
 // ══════════════════════════════
 //  DAILY AD CARD
 // ══════════════════════════════
+// ======================================================================
+//  DAILY AD CARD - friendly banner shown on the Home screen
+// ======================================================================
 class _DailyAdCard extends StatefulWidget {
   final VoidCallback onChanged;
   const _DailyAdCard({required this.onChanged});
@@ -1478,8 +1481,6 @@ class _DailyAdCardState extends State<_DailyAdCard> {
   Future<void> _watchAd() async {
     if (_watching) return;
     setState(() => _watching = true);
-    // Route through the enforcement service so the manual flow still
-    // goes through the same single-quota / single-flight funnel.
     final messenger = ScaffoldMessenger.of(context);
     final ok = await AdEnforcementService.instance.showManualAd();
     if (!mounted) return;
@@ -1489,12 +1490,16 @@ class _DailyAdCardState extends State<_DailyAdCard> {
       widget.onChanged();
       if (AdQuotaService.instance.isCompleteToday) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Daily quota complete - ad-free today!')),
+          const SnackBar(
+            content: Text('Daily quota complete - enjoy an ad-free day!'),
+            backgroundColor: AppColors.purple700,
+            duration: Duration(seconds: 2),
+          ),
         );
       }
     } else {
       messenger.showSnackBar(
-        const SnackBar(content: Text('Ad failed to load. Please try again.')),
+        const SnackBar(content: Text('Couldnt load an ad right now. Please try again in a moment.')),
       );
     }
     if (mounted) setState(() => _watching = false);
@@ -1506,105 +1511,158 @@ class _DailyAdCardState extends State<_DailyAdCard> {
     final done = q.isCompleteToday;
     final pct = q.progress;
     final watched = q.adsWatchedToday;
+
+    final String headline;
+    final String subtitle;
+    final String ctaLabel;
+    if (done) {
+      headline = 'You are all set for today!';
+      subtitle = 'Thank you for supporting the app.';
+      ctaLabel = 'Watched ' + watched.toString() + ' of ' + AdQuotaService.dailyTarget.toString() + ' today';
+    } else if (watched == 0) {
+      headline = 'Watch your first ad of the day';
+      subtitle = 'Get the full experience and unlock the rest of the day.';
+      ctaLabel = 'Watch first ad';
+    } else {
+      headline = 'One more to go!';
+      subtitle = 'Watch one final ad to enjoy an ad-free day.';
+      ctaLabel = 'Watch last ad';
+    }
+
     return Container(
-      margin: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 4),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [BoxShadow(color: (done ? Colors.green : AppColors.purple600).withValues(alpha: 0.18), blurRadius: 20, offset: const Offset(0, 6))],
-        border: Border.all(color: (done ? Colors.green : AppColors.purple600).withValues(alpha: 0.20)),
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: done
+              ? const [Color(0xFF059669), Color(0xFF10B981)]
+              : const [Color(0xFF7C3AED), Color(0xFF4338CA)],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (done ? const Color(0xFF10B981) : AppColors.purple700).withValues(alpha: 0.25),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
       ),
-      child: Column(
+      padding: const EdgeInsets.all(20),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: done ? const [Color(0xFF10B981), Color(0xFF059669)] : const [Color(0xFF7C3AED), Color(0xFFA855F7)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(14),
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.18),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.5),
+                width: 1.5,
               ),
-              child: Icon(done ? Icons.check_circle_rounded : Icons.play_circle_outline_rounded, color: Colors.white, size: 26),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Daily Ads', style: AppTextStyles.subheading.copyWith(fontSize: 16, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 2),
-                  Text(
-                    watched >= AdQuotaService.dailyTarget
-                        ? 'watched / AdQuotaService.dailyTarget Completed - Thank you for supporting the app!'
-                        : 'Watch watched of AdQuotaService.dailyTarget short ads today - supports development.',
-                    style: AppTextStyles.body.copyWith(fontSize: 12, color: AppColors.textMuted),
+            alignment: Alignment.center,
+            child: Icon(
+              done ? Icons.check_circle_rounded : Icons.play_circle_filled_rounded,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(headline, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, height: 1.2)),
+                const SizedBox(height: 6),
+                Text(subtitle, style: TextStyle(color: Colors.white.withValues(alpha: 0.92), fontSize: 12.5, height: 1.3, fontWeight: FontWeight.w500)),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Text(watched.toString() + ' of ' + AdQuotaService.dailyTarget.toString() + ' watched today', style: TextStyle(color: Colors.white.withValues(alpha: 0.92), fontSize: 11, fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: pct,
+                          minHeight: 6,
+                          backgroundColor: Colors.white.withValues(alpha: 0.25),
+                          valueColor: const AlwaysStoppedAnimation(Colors.white),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (done)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.verified_rounded, color: Colors.white, size: 18),
+                      SizedBox(width: 6),
+                      Text('No more ads today', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                    ],
+                  )
+                else
+                  SizedBox(
+                    width: double.infinity,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: _watching ? null : _watchAd,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.06),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_watching)
+                                const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.purple700),
+                                )
+                              else
+                                const Icon(Icons.play_circle_filled_rounded, color: AppColors.purple700, size: 20),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  ctaLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppColors.purple700,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ],
-              ),
+              ],
             ),
-          ]),
-          const SizedBox(height: 14),
-          Stack(children: [
-            Container(
-              height: 10,
-              decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(5)),
-            ),
-            FractionallySizedBox(
-              widthFactor: pct,
-              child: Container(
-                height: 10,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: done ? const [Color(0xFF10B981), Color(0xFF059669)] : const [Color(0xFFA855F7), Color(0xFF7C3AED)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(5),
-                ),
-              ),
-            ),
-          ]),
-          const SizedBox(height: 14),
-          if (done)
-            Center(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.lock_open_rounded, color: Colors.green.shade600, size: 20),
-                  const SizedBox(width: 6),
-                  Text('No more ads today', style: AppTextStyles.subheading.copyWith(color: Colors.green.shade700, fontSize: 13, fontWeight: FontWeight.w800)),
-                ],
-              ),
-            )
-          else
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _watching ? null : _watchAd,
-                icon: _watching
-                    ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Icon(Icons.play_arrow_rounded),
-                label: Text(_watching ? 'Loading...' : 'Watch Ad (q.remaining left)'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.purple600,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                ),
-              ),
-            ),
+          ),
         ],
       ),
     );
   }
 }
-
