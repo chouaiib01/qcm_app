@@ -475,7 +475,6 @@ class _HomeContentState extends State<_HomeContent> {
         physics: const AlwaysScrollableScrollPhysics(),
         child: Column(
           children: [
-            _DailyAdCard(onChanged: _refreshAds),
             _HeroSection(
               firstName: _firstName,
               greeting: _greeting,
@@ -483,7 +482,8 @@ class _HomeContentState extends State<_HomeContent> {
               student: s,
               isGuest: widget.isGuest,
               onLogin: widget.onLogin,
-            ),
+            ),            _DailyAdCard(onChanged: _refreshAds),
+
             const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),

@@ -23,7 +23,7 @@ class AdmobService {
   // Replace with your real IDs from https://apps.admob.com/ before
   // publishing to the Play Store.
   static const String _androidRewardedId =
-      'ca-app-pub-3940256099942544/5224354917';
+      'ca-app-pub-3940256099942544/5224354917';  // Google test rewarded (always fills)
   static const String _iosRewardedId =
       'ca-app-pub-3940256099942544/1712485313';
 
